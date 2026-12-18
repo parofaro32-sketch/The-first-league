@@ -1,6 +1,6 @@
 # Football Manager — Phase 1 (Core Game Foundation)
 
-A functional online football management game foundation built with Next.js, TypeScript, Prisma, and SQLite.
+A functional online football management game foundation built with Next.js, TypeScript, Prisma, and SQLite (local) / PostgreSQL (production).
 
 ## Features (Phase 1)
 - Premium loading screen and game-style UI
@@ -12,7 +12,7 @@ A functional online football management game foundation built with Next.js, Type
 - Team dashboard and interactive tactical board (20+ formations)
 - Persistent lineups (formation, starters, substitutes)
 
-## Local setup
+## Local setup (SQLite, zero-config)
 
 1. Install dependencies:
    ```bash
@@ -28,20 +28,37 @@ A functional online football management game foundation built with Next.js, Type
    ```
 4. Open http://localhost:3000
 
-## Environment variables
-- `DATABASE_URL` - database URL (defaults to local SQLite file `dev.db`)
-- `SESSION_SECRET` - long random secret used to sign session tokens
+## Vercel deployment (persistent — recommended)
 
-## Vercel deployment notes
-- `vercel.json` is included.
-- On Vercel, a relative SQLite file (like `file:./dev.db`) is not writable at runtime. The app automatically falls back to a writable SQLite DB at `/tmp/pitch-dominion.db` and auto-creates/seeds schema on first boot.
-- **Important:** `/tmp` storage on Vercel is ephemeral (it can reset on cold starts/redeploys). This makes the demo boot and work, but it is not durable long-term persistence.
-- For real persistent production data on Vercel, use a hosted database (recommended: Vercel Postgres / Neon / Turso) and set `DATABASE_URL` (and `SESSION_SECRET`) in Vercel project environment variables. If you switch to Postgres, update the Prisma datasource provider in `prisma/schema.prisma` accordingly.
+To keep accounts, sessions, club ownership, and squads persistent on Vercel, connect a PostgreSQL database (Vercel Postgres / Neon / Supabase).
+
+1. In Vercel, add a Postgres database to the project (Vercel Postgres or Neon integration).
+2. Make sure `DATABASE_URL` is set to the Postgres connection string (Vercel Postgres integration sets this automatically).
+3. Set `SESSION_SECRET` to a long random value in Vercel environment variables.
+4. Deploy.
+
+The build automatically:
+- selects the PostgreSQL Prisma schema when `DATABASE_URL` is Postgres (`scripts/use-schema.mjs`)
+- runs `prisma generate`
+- runs `prisma db push` to create tables
+- builds Next.js
+
+Schema files:
+- `prisma/schema.sqlite.prisma` (local SQLite)
+- `prisma/schema.postgres.prisma` (Vercel/Postgres)
+
+## Vercel demo mode (no DB configured)
+
+If no Postgres `DATABASE_URL` is configured on Vercel, the app falls back to a temporary SQLite DB in `/tmp` and auto-seeds on cold start so the UI can boot. **This is ephemeral demo mode only**: accounts/sessions/club ownership can reset across cold starts or instances. Use Postgres for real persistence.
+
+## Environment variables
+- `DATABASE_URL` - SQLite file URL locally (`file:./dev.db`) or Postgres URL in production
+- `SESSION_SECRET` - long random secret for session token hashing/signing context
 
 ## Debugging (game log)
 - Runtime errors are logged to:
-  - `logs/game.log` (project/local)
+  - `logs/game.log` (local/project)
   - `/tmp/pitch-dominion-game.log` (serverless-friendly)
-- You can also inspect recent log lines via the debug endpoint:
+- Inspect recent log lines:
   - `GET /api/debug/log?lines=200`
-- The loading screen shows initialization errors (including API error detail) instead of failing silently.
+- Loading/API errors return details to help diagnose startup/DB issues.
