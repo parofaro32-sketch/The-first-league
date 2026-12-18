@@ -2,9 +2,11 @@ import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { getCurrentUser } from "@/lib/session";
 import { logger } from "@/lib/logger";
+import { ensureBootstrapped } from "@/lib/bootstrap";
 
 export async function POST() {
   try {
+    await ensureBootstrapped();
     const user = await getCurrentUser();
     if (!user) {
       return NextResponse.json({ error: "You must be signed in." }, { status: 401 });

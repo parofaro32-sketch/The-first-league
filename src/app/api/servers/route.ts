@@ -35,7 +35,8 @@ export async function GET() {
 
     return NextResponse.json({ servers: payload });
   } catch (error) {
-    logger.error("Servers list error:", error);
-    return NextResponse.json({ error: "Failed to load servers." }, { status: 500 });
+    const message = error instanceof Error ? error.message : String(error);
+    logger.error("api.servers.list: failed to load servers", error);
+    return NextResponse.json({ error: "Failed to load servers.", detail: message }, { status: 500 });
   }
 }

@@ -107,7 +107,8 @@ export default function LineupEditorPage() {
           router.replace("/servers");
           return;
         }
-        throw new Error(json.error || "Failed to load lineup.");
+        const detail = json.detail ? ` (${json.detail})` : "";
+        throw new Error((json.error || "Failed to load lineup.") + detail);
       }
       const data = json as LineupPayload;
       setPayload(data);

@@ -73,7 +73,8 @@ export async function GET(
         : null,
     });
   } catch (error) {
-    logger.error("Server detail error:", error);
-    return NextResponse.json({ error: "Failed to load server." }, { status: 500 });
+    const message = error instanceof Error ? error.message : String(error);
+    logger.error("api.servers.detail: failed to load server", error);
+    return NextResponse.json({ error: "Failed to load server.", detail: message }, { status: 500 });
   }
 }

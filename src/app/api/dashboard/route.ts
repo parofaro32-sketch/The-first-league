@@ -1,11 +1,12 @@
 import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { getCurrentUser } from "@/lib/session";
-import { createDefaultLineup } from "@/lib/bootstrap";
+import { createDefaultLineup, ensureBootstrapped } from "@/lib/bootstrap";
 import { logger } from "@/lib/logger";
 
 export async function GET() {
   try {
+    await ensureBootstrapped();
     const user = await getCurrentUser();
     if (!user) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
@@ -92,7 +93,8 @@ export async function GET() {
         : null,
     });
   } catch (error) {
-    logger.error("Dashboard error:", error);
-    return NextResponse.json({ error: "Failed to load dashboard." }, { status: 500 });
+    const message = error instanceof Error ? error.message : String(error);
+    logger.error("api.dashboard: failed to load dashboard", error);
+    return NextResponse.json({ error: "Failed to load dashboard.", detail: message }, { status: 500 });
   }
 }

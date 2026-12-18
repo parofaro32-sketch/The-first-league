@@ -1,3 +1,4 @@
+import crypto from "crypto";
 import { db, getDatabaseUrl } from "./db";
 import { generateServers, generateClubsForServer, generateSquadForClub } from "./generators";
 import { DEFAULT_FORMATION_ID, getFormation } from "./formations";
@@ -9,6 +10,10 @@ let schemaInitPromise: Promise<void> | null = null;
 
 function isSqliteUrl(url: string): boolean {
   return url.startsWith("file:");
+}
+
+function newId(): string {
+  return crypto.randomUUID();
 }
 
 async function ensureSqliteSchema(): Promise<void> {
@@ -33,6 +38,10 @@ async function ensureSqliteSchema(): Promise<void> {
     });
   }
   return schemaInitPromise;
+}
+
+export async function ensureSchemaReady(): Promise<void> {
+  await ensureSqliteSchema();
 }
 
 export async function ensureBootstrapped(): Promise<void> {
@@ -71,6 +80,7 @@ async function doBootstrap(): Promise<void> {
       where: { slug: serverDef.slug },
       update: { name: serverDef.name, sortOrder: serverDef.sortOrder },
       create: {
+        id: newId(),
         name: serverDef.name,
         slug: serverDef.slug,
         sortOrder: serverDef.sortOrder,
@@ -82,66 +92,110 @@ async function doBootstrap(): Promise<void> {
 
     const clubDefs = generateClubsForServer(serverDef.name, sIdx);
 
+    // Create missing clubs.
+    const clubsToCreate: Array<{
+      id: string;
+      serverId: string;
+      name: string;
+      shortName: string;
+      abbreviation: string;
+      primaryColor: string;
+      secondaryColor: string;
+      accentColor: string;
+      badgeShape: string;
+      city: string;
+      foundedYear: number;
+      sortOrder: number;
+    }> = [];
+
     for (let cIdx = 0; cIdx < clubDefs.length; cIdx++) {
       const c = clubDefs[cIdx];
-      // Upsert club by (serverId, name)
       const existingClub = await db.club.findFirst({
         where: { serverId: server.id, name: c.name },
+        select: { id: true },
       });
+      if (existingClub) {
+        clubsToCreate.push({
+          id: existingClub.id,
+          serverId: server.id,
+          name: c.name,
+          shortName: c.shortName,
+          abbreviation: c.abbreviation,
+          primaryColor: c.primaryColor,
+          secondaryColor: c.secondaryColor,
+          accentColor: c.accentColor,
+          badgeShape: c.badgeShape,
+          city: c.city,
+          foundedYear: c.foundedYear,
+          sortOrder: c.sortOrder,
+        });
+        continue;
+      }
+      clubsToCreate.push({
+        id: newId(),
+        serverId: server.id,
+        name: c.name,
+        shortName: c.shortName,
+        abbreviation: c.abbreviation,
+        primaryColor: c.primaryColor,
+        secondaryColor: c.secondaryColor,
+        accentColor: c.accentColor,
+        badgeShape: c.badgeShape,
+        city: c.city,
+        foundedYear: c.foundedYear,
+        sortOrder: c.sortOrder,
+      });
+    }
 
-      const club =
-        existingClub ??
-        (await db.club.create({
-          data: {
-            serverId: server.id,
-            name: c.name,
-            shortName: c.shortName,
-            abbreviation: c.abbreviation,
-            primaryColor: c.primaryColor,
-            secondaryColor: c.secondaryColor,
-            accentColor: c.accentColor,
-            badgeShape: c.badgeShape,
-            city: c.city,
-            foundedYear: c.foundedYear,
-            sortOrder: c.sortOrder,
-          },
-        }));
+    // Insert clubs that don't exist yet
+    for (const clubRow of clubsToCreate) {
+      await db.club.upsert({
+        where: { serverId_name: { serverId: clubRow.serverId, name: clubRow.name } },
+        update: {},
+        create: clubRow,
+      });
+    }
 
+    const clubs = await db.club.findMany({
+      where: { serverId: server.id },
+      orderBy: { sortOrder: "asc" },
+      select: { id: true, sortOrder: true },
+    });
+
+    for (const club of clubs) {
       const playerCount = await db.player.count({ where: { clubId: club.id } });
       if (playerCount < 25) {
-        // If partial, wipe and recreate for consistency.
         if (playerCount > 0) {
           await db.lineupSlot.deleteMany({ where: { lineup: { clubId: club.id } } });
           await db.lineup.deleteMany({ where: { clubId: club.id } });
           await db.player.deleteMany({ where: { clubId: club.id } });
         }
 
-        const squad = generateSquadForClub(club.id, sIdx, cIdx);
-        await db.player.createMany({
-          data: squad.map((p) => ({
-            clubId: club.id,
-            firstName: p.firstName,
-            lastName: p.lastName,
-            age: p.age,
-            nationality: p.nationality,
-            ovr: p.ovr,
-            mainPosition: p.mainPosition,
-            secondaryPosition: p.secondaryPosition,
-            pace: p.pace,
-            shooting: p.shooting,
-            passing: p.passing,
-            dribbling: p.dribbling,
-            defending: p.defending,
-            physical: p.physical,
-            goalkeeping: p.goalkeeping,
-            sortOrder: p.sortOrder,
-          })),
-        });
+        const squad = generateSquadForClub(club.id, sIdx, Math.max(0, club.sortOrder - 1));
+        const playerRows = squad.map((p) => ({
+          id: newId(),
+          clubId: club.id,
+          firstName: p.firstName,
+          lastName: p.lastName,
+          age: p.age,
+          nationality: p.nationality,
+          ovr: p.ovr,
+          mainPosition: p.mainPosition,
+          secondaryPosition: p.secondaryPosition,
+          pace: p.pace,
+          shooting: p.shooting,
+          passing: p.passing,
+          dribbling: p.dribbling,
+          defending: p.defending,
+          physical: p.physical,
+          goalkeeping: p.goalkeeping,
+          sortOrder: p.sortOrder,
+        }));
 
+        await db.player.createMany({ data: playerRows });
         await createDefaultLineup(club.id);
       } else {
-        // Ensure lineup exists
-        const lineup = await db.lineup.findUnique({ where: { clubId: club.id } });
+        const lineup = await db.lineup.findUnique({ where: { clubId: club.id }, select: { id: true } });
         if (!lineup) {
           await createDefaultLineup(club.id);
         }
@@ -153,7 +207,7 @@ async function doBootstrap(): Promise<void> {
 }
 
 export async function createDefaultLineup(clubId: string): Promise<void> {
-  const existing = await db.lineup.findUnique({ where: { clubId } });
+  const existing = await db.lineup.findUnique({ where: { clubId }, select: { id: true } });
   if (existing) return;
 
   const players = await db.player.findMany({
@@ -209,17 +263,20 @@ export async function createDefaultLineup(clubId: string): Promise<void> {
 
   await db.lineup.create({
     data: {
+      id: newId(),
       clubId,
       formation: DEFAULT_FORMATION_ID,
       slots: {
         create: [
           ...starters.map((s) => ({
+            id: newId(),
             playerId: s.playerId,
             slotType: "STARTER",
             slotIndex: s.slotIndex,
             position: s.position,
           })),
           ...benchPlayers.map((p, idx) => ({
+            id: newId(),
             playerId: p.id,
             slotType: "BENCH",
             slotIndex: idx,

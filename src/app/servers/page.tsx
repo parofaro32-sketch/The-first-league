@@ -31,7 +31,10 @@ export default function ServersPage() {
         ]);
         const serversData = await serversRes.json();
         const meData = await meRes.json().catch(() => ({ user: null }));
-        if (!serversRes.ok) throw new Error(serversData.error || "Failed to load servers.");
+        if (!serversRes.ok) {
+          const detail = serversData.detail ? ` (${serversData.detail})` : "";
+          throw new Error((serversData.error || "Failed to load servers.") + detail);
+        }
         if (mounted) {
           setServers(serversData.servers || []);
           if (meData.user?.club) {

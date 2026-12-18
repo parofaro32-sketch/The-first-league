@@ -1,9 +1,11 @@
 import { NextResponse } from "next/server";
 import { clearSession } from "@/lib/session";
 import { logger } from "@/lib/logger";
+import { ensureBootstrapped } from "@/lib/bootstrap";
 
 export async function POST() {
   try {
+    await ensureBootstrapped();
     await clearSession();
     return NextResponse.json({ ok: true });
   } catch (error) {

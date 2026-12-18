@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { getCurrentUser } from "@/lib/session";
 import { getFormation } from "@/lib/formations";
-import { createDefaultLineup } from "@/lib/bootstrap";
+import { createDefaultLineup, ensureBootstrapped } from "@/lib/bootstrap";
 import { logger } from "@/lib/logger";
 
 type StarterInput = {
@@ -20,6 +20,7 @@ type BenchInput = {
 
 export async function GET() {
   try {
+    await ensureBootstrapped();
     const user = await getCurrentUser();
     if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
@@ -92,13 +93,15 @@ export async function GET() {
         : null,
     });
   } catch (error) {
-    logger.error("Lineup GET error:", error);
-    return NextResponse.json({ error: "Failed to load lineup." }, { status: 500 });
+    const message = error instanceof Error ? error.message : String(error);
+    logger.error("api.lineup.get: failed to load lineup", error);
+    return NextResponse.json({ error: "Failed to load lineup.", detail: message }, { status: 500 });
   }
 }
 
 export async function POST(request: Request) {
   try {
+    await ensureBootstrapped();
     const user = await getCurrentUser();
     if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
@@ -275,7 +278,8 @@ export async function POST(request: Request) {
       },
     });
   } catch (error) {
-    logger.error("Lineup POST error:", error);
-    return NextResponse.json({ error: "Failed to save lineup." }, { status: 500 });
+    const message = error instanceof Error ? error.message : String(error);
+    logger.error("api.lineup.post: failed to save lineup", error);
+    return NextResponse.json({ error: "Failed to save lineup.", detail: message }, { status: 500 });
   }
 }

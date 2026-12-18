@@ -82,7 +82,8 @@ export default function DashboardPage() {
             router.replace("/servers");
             return;
           }
-          throw new Error(json.error || "Failed to load dashboard.");
+          const detail = json.detail ? ` (${json.detail})` : "";
+          throw new Error((json.error || "Failed to load dashboard.") + detail);
         }
         if (mounted) setData(json);
       } catch (e) {

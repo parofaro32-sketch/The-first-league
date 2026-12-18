@@ -4,9 +4,12 @@ import { registerSchema, hashPassword, normalizeUsername } from "@/lib/auth";
 import { createSession } from "@/lib/session";
 import { Prisma } from "@prisma/client";
 import { logger } from "@/lib/logger";
+import { getUsernameModerationError } from "@/lib/moderation";
+import { ensureBootstrapped } from "@/lib/bootstrap";
 
 export async function POST(request: Request) {
   try {
+    await ensureBootstrapped();
     const body = await request.json().catch(() => null);
     const parsed = registerSchema.safeParse(body);
     if (!parsed.success) {
@@ -16,6 +19,11 @@ export async function POST(request: Request) {
 
     const username = normalizeUsername(parsed.data.username);
     const password = parsed.data.password;
+
+    const moderationError = getUsernameModerationError(username);
+    if (moderationError) {
+      return NextResponse.json({ error: moderationError }, { status: 400 });
+    }
 
     // Case-insensitive duplicate check (SQLite unique is case-sensitive by default).
     const existing = await db.$queryRaw<Array<{ id: string }>>`

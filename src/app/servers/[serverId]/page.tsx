@@ -58,7 +58,10 @@ export default function ServerClubsPage() {
     try {
       const res = await fetch(`/api/servers/${serverId}`, { cache: "no-store" });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Failed to load server.");
+      if (!res.ok) {
+        const detail = data.detail ? ` (${data.detail})` : "";
+        throw new Error((data.error || "Failed to load server.") + detail);
+      }
       setServer(data.server);
       setClubs(data.clubs);
       setCurrentUser(data.currentUser);

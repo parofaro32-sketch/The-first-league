@@ -1,9 +1,11 @@
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/session";
 import { logger } from "@/lib/logger";
+import { ensureBootstrapped } from "@/lib/bootstrap";
 
 export async function GET() {
   try {
+    await ensureBootstrapped();
     const user = await getCurrentUser();
     if (!user) {
       return NextResponse.json({ user: null });

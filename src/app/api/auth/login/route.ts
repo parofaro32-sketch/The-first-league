@@ -3,9 +3,11 @@ import { db } from "@/lib/db";
 import { loginSchema, verifyPassword, normalizeUsername } from "@/lib/auth";
 import { createSession } from "@/lib/session";
 import { logger } from "@/lib/logger";
+import { ensureBootstrapped } from "@/lib/bootstrap";
 
 export async function POST(request: Request) {
   try {
+    await ensureBootstrapped();
     const body = await request.json().catch(() => null);
     const parsed = loginSchema.safeParse(body);
     if (!parsed.success) {
