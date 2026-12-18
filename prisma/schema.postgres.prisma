@@ -1,0 +1,127 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id           String         @id @default(cuid())
+  username     String         @unique
+  passwordHash String
+  createdAt    DateTime       @default(now())
+  updatedAt    DateTime       @updatedAt
+  sessions     Session[]
+  ownership    ClubOwnership?
+}
+
+model Session {
+  id        String   @id @default(cuid())
+  token     String   @unique
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  @@index([userId])
+  @@index([token])
+}
+
+model Server {
+  id        String   @id @default(cuid())
+  name      String   @unique
+  slug      String   @unique
+  sortOrder Int
+  createdAt DateTime @default(now())
+  clubs     Club[]
+}
+
+model Club {
+  id             String         @id @default(cuid())
+  serverId       String
+  server         Server         @relation(fields: [serverId], references: [id], onDelete: Cascade)
+  name           String
+  shortName      String
+  abbreviation   String
+  primaryColor   String
+  secondaryColor String
+  accentColor    String
+  badgeShape     String
+  city           String
+  foundedYear    Int
+  sortOrder      Int
+  createdAt      DateTime       @default(now())
+  ownership      ClubOwnership?
+  players        Player[]
+  lineup         Lineup?
+
+  @@unique([serverId, name])
+  @@index([serverId])
+}
+
+model ClubOwnership {
+  id        String   @id @default(cuid())
+  userId    String   @unique
+  clubId    String   @unique
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  club      Club     @relation(fields: [clubId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+
+  @@index([userId])
+  @@index([clubId])
+}
+
+model Player {
+  id                String       @id @default(cuid())
+  clubId            String
+  club              Club         @relation(fields: [clubId], references: [id], onDelete: Cascade)
+  firstName         String
+  lastName          String
+  age               Int
+  nationality       String
+  ovr               Int
+  mainPosition      String
+  secondaryPosition String
+  pace              Int
+  shooting          Int
+  passing           Int
+  dribbling         Int
+  defending         Int
+  physical          Int
+  goalkeeping       Int
+  sortOrder         Int
+  createdAt         DateTime     @default(now())
+  lineupSlots       LineupSlot[]
+
+  @@index([clubId])
+}
+
+model Lineup {
+  id        String       @id @default(cuid())
+  clubId    String       @unique
+  club      Club         @relation(fields: [clubId], references: [id], onDelete: Cascade)
+  formation String
+  updatedAt DateTime     @updatedAt
+  createdAt DateTime     @default(now())
+  slots     LineupSlot[]
+}
+
+model LineupSlot {
+  id        String  @id @default(cuid())
+  lineupId  String
+  lineup    Lineup  @relation(fields: [lineupId], references: [id], onDelete: Cascade)
+  playerId  String
+  player    Player  @relation(fields: [playerId], references: [id], onDelete: Cascade)
+  slotType  String  // STARTER or BENCH
+  slotIndex Int
+  position  String
+  customX   Float?
+  customY   Float?
+
+  @@unique([lineupId, playerId])
+  @@unique([lineupId, slotType, slotIndex])
+  @@index([lineupId])
+  @@index([playerId])
+}

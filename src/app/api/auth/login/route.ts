@@ -25,7 +25,10 @@ export async function POST(request: Request) {
     const match = matches[0];
 
     if (!match) {
-      return NextResponse.json({ error: "Incorrect username or password." }, { status: 401 });
+      return NextResponse.json(
+        { error: "No account found for this username. Please check your username or create a new account." },
+        { status: 401 }
+      );
     }
 
     const record = await db.user.findUnique({
@@ -39,7 +42,7 @@ export async function POST(request: Request) {
 
     const valid = await verifyPassword(password, record.passwordHash);
     if (!valid) {
-      return NextResponse.json({ error: "Incorrect username or password." }, { status: 401 });
+      return NextResponse.json({ error: "Incorrect password. Please try again." }, { status: 401 });
     }
 
     await createSession(record.id);

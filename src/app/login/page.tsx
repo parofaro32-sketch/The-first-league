@@ -22,10 +22,7 @@ function LoginForm() {
         const res = await fetch("/api/auth/me", { cache: "no-store" });
         const data = await res.json();
         if (!mounted) return;
-        if (data.user) {
-          router.replace(next);
-          return;
-        }
+        // Do not auto-redirect; allow user to sign in/switch accounts manually.
       } catch {
         // ignore
       } finally {
