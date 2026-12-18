@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { getCurrentUser } from "@/lib/session";
 import { createDefaultLineup } from "@/lib/bootstrap";
+import { logger } from "@/lib/logger";
 
 export async function GET() {
   try {
@@ -91,7 +92,7 @@ export async function GET() {
         : null,
     });
   } catch (error) {
-    console.error("Dashboard error:", error);
+    logger.error("Dashboard error:", error);
     return NextResponse.json({ error: "Failed to load dashboard." }, { status: 500 });
   }
 }

@@ -3,6 +3,7 @@ import { db } from "@/lib/db";
 import { registerSchema, hashPassword, normalizeUsername } from "@/lib/auth";
 import { createSession } from "@/lib/session";
 import { Prisma } from "@prisma/client";
+import { logger } from "@/lib/logger";
 
 export async function POST(request: Request) {
   try {
@@ -49,7 +50,7 @@ export async function POST(request: Request) {
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
       return NextResponse.json({ error: "That username is already taken." }, { status: 409 });
     }
-    console.error("Register error:", error);
+    logger.error("Register error:", error);
     return NextResponse.json(
       { error: "Registration failed due to a server error. Please try again." },
       { status: 500 }

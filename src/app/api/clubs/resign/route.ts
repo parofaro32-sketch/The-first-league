@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { getCurrentUser } from "@/lib/session";
+import { logger } from "@/lib/logger";
 
 export async function POST() {
   try {
@@ -31,7 +32,7 @@ export async function POST() {
       },
     });
   } catch (error) {
-    console.error("Resign error:", error);
+    logger.error("Resign error:", error);
     return NextResponse.json({ error: "Failed to resign due to a server error." }, { status: 500 });
   }
 }

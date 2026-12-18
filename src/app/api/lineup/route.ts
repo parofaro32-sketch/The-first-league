@@ -3,6 +3,7 @@ import { db } from "@/lib/db";
 import { getCurrentUser } from "@/lib/session";
 import { getFormation } from "@/lib/formations";
 import { createDefaultLineup } from "@/lib/bootstrap";
+import { logger } from "@/lib/logger";
 
 type StarterInput = {
   slotIndex: number;
@@ -91,7 +92,7 @@ export async function GET() {
         : null,
     });
   } catch (error) {
-    console.error("Lineup GET error:", error);
+    logger.error("Lineup GET error:", error);
     return NextResponse.json({ error: "Failed to load lineup." }, { status: 500 });
   }
 }
@@ -274,7 +275,7 @@ export async function POST(request: Request) {
       },
     });
   } catch (error) {
-    console.error("Lineup POST error:", error);
+    logger.error("Lineup POST error:", error);
     return NextResponse.json({ error: "Failed to save lineup." }, { status: 500 });
   }
 }

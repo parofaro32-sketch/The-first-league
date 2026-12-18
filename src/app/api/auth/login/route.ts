@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { loginSchema, verifyPassword, normalizeUsername } from "@/lib/auth";
 import { createSession } from "@/lib/session";
+import { logger } from "@/lib/logger";
 
 export async function POST(request: Request) {
   try {
@@ -69,7 +70,7 @@ export async function POST(request: Request) {
       },
     });
   } catch (error) {
-    console.error("Login error:", error);
+    logger.error("Login error:", error);
     return NextResponse.json(
       { error: "Login failed due to a server error. Please try again." },
       { status: 500 }

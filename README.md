@@ -29,10 +29,19 @@ A functional online football management game foundation built with Next.js, Type
 4. Open http://localhost:3000
 
 ## Environment variables
-- `DATABASE_URL` - Prisma database URL (defaults to local SQLite file `dev.db`)
+- `DATABASE_URL` - database URL (defaults to local SQLite file `dev.db`)
 - `SESSION_SECRET` - long random secret used to sign session tokens
 
-## Notes for deployment
-- This project uses SQLite by default for a fully working persistent local setup.
-- For production/serverless deployment (including Vercel), use a hosted persistent database (e.g. Turso/libSQL or PostgreSQL) and update the Prisma datasource provider/URL accordingly. Serverless filesystems are ephemeral.
-- Game servers/clubs/players are seeded once and persisted in the database.
+## Vercel deployment notes
+- `vercel.json` is included.
+- On Vercel, a relative SQLite file (like `file:./dev.db`) is not writable at runtime. The app automatically falls back to a writable SQLite DB at `/tmp/pitch-dominion.db` and auto-creates/seeds schema on first boot.
+- **Important:** `/tmp` storage on Vercel is ephemeral (it can reset on cold starts/redeploys). This makes the demo boot and work, but it is not durable long-term persistence.
+- For real persistent production data on Vercel, use a hosted database (recommended: Vercel Postgres / Neon / Turso) and set `DATABASE_URL` (and `SESSION_SECRET`) in Vercel project environment variables. If you switch to Postgres, update the Prisma datasource provider in `prisma/schema.prisma` accordingly.
+
+## Debugging (game log)
+- Runtime errors are logged to:
+  - `logs/game.log` (project/local)
+  - `/tmp/pitch-dominion-game.log` (serverless-friendly)
+- You can also inspect recent log lines via the debug endpoint:
+  - `GET /api/debug/log?lines=200`
+- The loading screen shows initialization errors (including API error detail) instead of failing silently.

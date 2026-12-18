@@ -1,14 +1,46 @@
-import { db } from "./db";
+import { db, getDatabaseUrl } from "./db";
 import { generateServers, generateClubsForServer, generateSquadForClub } from "./generators";
 import { DEFAULT_FORMATION_ID, getFormation } from "./formations";
+import { logger } from "./logger";
+import { getSqliteInitStatements } from "./sqlite-schema";
 
 let bootstrapPromise: Promise<void> | null = null;
+let schemaInitPromise: Promise<void> | null = null;
+
+function isSqliteUrl(url: string): boolean {
+  return url.startsWith("file:");
+}
+
+async function ensureSqliteSchema(): Promise<void> {
+  if (!schemaInitPromise) {
+    schemaInitPromise = (async () => {
+      const url = getDatabaseUrl();
+      if (!isSqliteUrl(url)) {
+        return;
+      }
+      logger.info("bootstrap.ensureSqliteSchema: checking sqlite schema", { url });
+      const statements = getSqliteInitStatements();
+      for (const statement of statements) {
+        await db.$executeRawUnsafe(statement);
+      }
+      logger.info("bootstrap.ensureSqliteSchema: sqlite schema ready", {
+        statements: statements.length,
+      });
+    })().catch((err) => {
+      schemaInitPromise = null;
+      logger.error("bootstrap.ensureSqliteSchema: failed", err);
+      throw err;
+    });
+  }
+  return schemaInitPromise;
+}
 
 export async function ensureBootstrapped(): Promise<void> {
   if (!bootstrapPromise) {
     bootstrapPromise = doBootstrap().catch((err) => {
       // Allow retry on next call if bootstrap failed (e.g. DB not ready yet).
       bootstrapPromise = null;
+      logger.error("bootstrap.ensureBootstrapped: failed", err);
       throw err;
     });
   }
@@ -16,16 +48,22 @@ export async function ensureBootstrapped(): Promise<void> {
 }
 
 async function doBootstrap(): Promise<void> {
+  logger.info("bootstrap: start", { databaseUrl: getDatabaseUrl(), vercel: !!process.env.VERCEL });
+
+  await ensureSqliteSchema();
+
   const existing = await db.server.count();
   if (existing >= 30) {
     // Ensure no missing clubs/players in case of partial previous seed.
     const clubCount = await db.club.count();
     const playerCount = await db.player.count();
+    logger.info("bootstrap: existing data found", { servers: existing, clubs: clubCount, players: playerCount });
     if (clubCount >= 300 && playerCount >= 7500) return;
     // If partially seeded, fall through to repair missing pieces only.
   }
 
   const servers = generateServers();
+  logger.info("bootstrap: seeding servers", { count: servers.length });
 
   for (let sIdx = 0; sIdx < servers.length; sIdx++) {
     const serverDef = servers[sIdx];
@@ -110,6 +148,8 @@ async function doBootstrap(): Promise<void> {
       }
     }
   }
+
+  logger.info("bootstrap: complete");
 }
 
 export async function createDefaultLineup(clubId: string): Promise<void> {

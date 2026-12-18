@@ -68,7 +68,9 @@ export default function BootPage() {
 
         if (!bootstrapRes.ok) {
           const data = await bootstrapRes.json().catch(() => ({}));
-          throw new Error(data.error || "Failed to initialize game data.");
+          const base = data.error || "Failed to initialize game data.";
+          const detail = typeof data.detail === "string" && data.detail ? ` (${data.detail})` : "";
+          throw new Error(base + detail);
         }
 
         const meData = await meRes.json().catch(() => ({ user: null }));
@@ -88,7 +90,7 @@ export default function BootPage() {
       } catch (err) {
         if (cancelled) return;
         const message = err instanceof Error ? err.message : "Something went wrong while loading the game.";
-        setState((s) => ({ ...s, error: message, message: "Initialization failed." }));
+        setState((s) => ({ ...s, error: message, message: "Initialization failed.", progress: s.progress }));
       } finally {
         clearInterval(stageTimer);
       }

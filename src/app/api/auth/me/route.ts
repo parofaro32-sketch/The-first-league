@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/session";
+import { logger } from "@/lib/logger";
 
 export async function GET() {
   try {
@@ -29,7 +30,7 @@ export async function GET() {
       },
     });
   } catch (error) {
-    console.error("Auth me error:", error);
+    logger.error("Auth me error:", error);
     return NextResponse.json({ user: null });
   }
 }

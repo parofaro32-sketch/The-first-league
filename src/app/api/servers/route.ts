@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { ensureBootstrapped } from "@/lib/bootstrap";
+import { logger } from "@/lib/logger";
 
 export async function GET() {
   try {
@@ -34,7 +35,7 @@ export async function GET() {
 
     return NextResponse.json({ servers: payload });
   } catch (error) {
-    console.error("Servers list error:", error);
+    logger.error("Servers list error:", error);
     return NextResponse.json({ error: "Failed to load servers." }, { status: 500 });
   }
 }

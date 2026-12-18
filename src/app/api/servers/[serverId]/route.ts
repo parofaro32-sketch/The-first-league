@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { ensureBootstrapped } from "@/lib/bootstrap";
 import { getCurrentUser } from "@/lib/session";
+import { logger } from "@/lib/logger";
 
 export async function GET(
   _request: Request,
@@ -72,7 +73,7 @@ export async function GET(
         : null,
     });
   } catch (error) {
-    console.error("Server detail error:", error);
+    logger.error("Server detail error:", error);
     return NextResponse.json({ error: "Failed to load server." }, { status: 500 });
   }
 }

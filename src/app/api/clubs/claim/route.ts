@@ -3,6 +3,7 @@ import { db } from "@/lib/db";
 import { getCurrentUser } from "@/lib/session";
 import { Prisma } from "@prisma/client";
 import { ensureBootstrapped } from "@/lib/bootstrap";
+import { logger } from "@/lib/logger";
 
 export async function POST(request: Request) {
   try {
@@ -103,7 +104,7 @@ export async function POST(request: Request) {
         { status: 409 }
       );
     }
-    console.error("Claim club error:", error);
+    logger.error("Claim club error:", error);
     return NextResponse.json({ error: "Failed to claim club due to a server error." }, { status: 500 });
   }
 }
