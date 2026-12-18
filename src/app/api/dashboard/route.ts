@@ -1,0 +1,97 @@
+import { NextResponse } from "next/server";
+import { db } from "@/lib/db";
+import { getCurrentUser } from "@/lib/session";
+import { createDefaultLineup } from "@/lib/bootstrap";
+
+export async function GET() {
+  try {
+    const user = await getCurrentUser();
+    if (!user) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
+
+    const ownership = await db.clubOwnership.findUnique({
+      where: { userId: user.id },
+      include: {
+        club: {
+          include: {
+            server: true,
+            players: { orderBy: [{ sortOrder: "asc" }] },
+            lineup: { include: { slots: true } },
+          },
+        },
+      },
+    });
+
+    if (!ownership) {
+      return NextResponse.json({ error: "NO_CLUB" }, { status: 404 });
+    }
+
+    let lineup = ownership.club.lineup;
+    if (!lineup) {
+      await createDefaultLineup(ownership.club.id);
+      lineup = await db.lineup.findUnique({
+        where: { clubId: ownership.club.id },
+        include: { slots: true },
+      });
+    }
+
+    const club = ownership.club;
+    const players = club.players.map((p) => ({
+      id: p.id,
+      firstName: p.firstName,
+      lastName: p.lastName,
+      name: `${p.firstName} ${p.lastName}`,
+      age: p.age,
+      nationality: p.nationality,
+      ovr: p.ovr,
+      mainPosition: p.mainPosition,
+      secondaryPosition: p.secondaryPosition,
+      pace: p.pace,
+      shooting: p.shooting,
+      passing: p.passing,
+      dribbling: p.dribbling,
+      defending: p.defending,
+      physical: p.physical,
+      goalkeeping: p.goalkeeping,
+    }));
+
+    const slotPayload = (lineup?.slots ?? []).map((s) => ({
+      playerId: s.playerId,
+      slotType: s.slotType,
+      slotIndex: s.slotIndex,
+      position: s.position,
+      customX: s.customX,
+      customY: s.customY,
+    }));
+
+    return NextResponse.json({
+      user: { id: user.id, username: user.username },
+      club: {
+        id: club.id,
+        name: club.name,
+        shortName: club.shortName,
+        abbreviation: club.abbreviation,
+        primaryColor: club.primaryColor,
+        secondaryColor: club.secondaryColor,
+        accentColor: club.accentColor,
+        badgeShape: club.badgeShape,
+        city: club.city,
+        foundedYear: club.foundedYear,
+        serverId: club.server.id,
+        serverName: club.server.name,
+      },
+      players,
+      lineup: lineup
+        ? {
+            formation: lineup.formation,
+            updatedAt: lineup.updatedAt,
+            slots: slotPayload,
+          }
+        : null,
+    });
+  } catch (error) {
+    console.error("Dashboard error:", error);
+    return NextResponse.json({ error: "Failed to load dashboard." }, { status: 500 });
+  }
+}

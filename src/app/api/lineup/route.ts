@@ -1,0 +1,280 @@
+import { NextResponse } from "next/server";
+import { db } from "@/lib/db";
+import { getCurrentUser } from "@/lib/session";
+import { getFormation } from "@/lib/formations";
+import { createDefaultLineup } from "@/lib/bootstrap";
+
+type StarterInput = {
+  slotIndex: number;
+  playerId: string;
+  position: string;
+  customX?: number | null;
+  customY?: number | null;
+};
+
+type BenchInput = {
+  slotIndex: number;
+  playerId: string;
+};
+
+export async function GET() {
+  try {
+    const user = await getCurrentUser();
+    if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+
+    const ownership = await db.clubOwnership.findUnique({
+      where: { userId: user.id },
+      include: {
+        club: {
+          include: {
+            server: true,
+            players: { orderBy: [{ sortOrder: "asc" }] },
+            lineup: { include: { slots: true } },
+          },
+        },
+      },
+    });
+
+    if (!ownership) return NextResponse.json({ error: "NO_CLUB" }, { status: 404 });
+
+    let lineup = ownership.club.lineup;
+    if (!lineup) {
+      await createDefaultLineup(ownership.club.id);
+      lineup = await db.lineup.findUnique({ where: { clubId: ownership.club.id }, include: { slots: true } });
+    }
+
+    const club = ownership.club;
+    return NextResponse.json({
+      user: { id: user.id, username: user.username },
+      club: {
+        id: club.id,
+        name: club.name,
+        abbreviation: club.abbreviation,
+        primaryColor: club.primaryColor,
+        secondaryColor: club.secondaryColor,
+        accentColor: club.accentColor,
+        badgeShape: club.badgeShape,
+        serverId: club.server.id,
+        serverName: club.server.name,
+      },
+      players: club.players.map((p) => ({
+        id: p.id,
+        firstName: p.firstName,
+        lastName: p.lastName,
+        name: `${p.firstName} ${p.lastName}`,
+        age: p.age,
+        nationality: p.nationality,
+        ovr: p.ovr,
+        mainPosition: p.mainPosition,
+        secondaryPosition: p.secondaryPosition,
+        pace: p.pace,
+        shooting: p.shooting,
+        passing: p.passing,
+        dribbling: p.dribbling,
+        defending: p.defending,
+        physical: p.physical,
+        goalkeeping: p.goalkeeping,
+      })),
+      lineup: lineup
+        ? {
+            formation: lineup.formation,
+            updatedAt: lineup.updatedAt,
+            slots: lineup.slots.map((s) => ({
+              playerId: s.playerId,
+              slotType: s.slotType,
+              slotIndex: s.slotIndex,
+              position: s.position,
+              customX: s.customX,
+              customY: s.customY,
+            })),
+          }
+        : null,
+    });
+  } catch (error) {
+    console.error("Lineup GET error:", error);
+    return NextResponse.json({ error: "Failed to load lineup." }, { status: 500 });
+  }
+}
+
+export async function POST(request: Request) {
+  try {
+    const user = await getCurrentUser();
+    if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+
+    const body = await request.json().catch(() => null);
+    const formationId = typeof body?.formation === "string" ? body.formation : "";
+    const startersInput = Array.isArray(body?.starters) ? (body.starters as StarterInput[]) : null;
+    const benchInput = Array.isArray(body?.bench) ? (body.bench as BenchInput[]) : null;
+
+    if (!formationId || !startersInput || !benchInput) {
+      return NextResponse.json({ error: "Invalid lineup payload." }, { status: 400 });
+    }
+
+    const formation = getFormation(formationId);
+    if (formation.id !== formationId) {
+      return NextResponse.json({ error: "Unknown formation." }, { status: 400 });
+    }
+
+    if (startersInput.length !== 11) {
+      return NextResponse.json({ error: "Starting XI must contain exactly 11 players." }, { status: 400 });
+    }
+
+    // Validate starter slots map to formation slots 0-10 exactly once.
+    const formationSlotIndexes = new Set(formation.slots.map((s) => s.slotIndex));
+    const seenStarterSlots = new Set<number>();
+    for (const s of startersInput) {
+      if (!Number.isInteger(s.slotIndex) || !formationSlotIndexes.has(s.slotIndex)) {
+        return NextResponse.json({ error: "Invalid starter slot index." }, { status: 400 });
+      }
+      if (seenStarterSlots.has(s.slotIndex)) {
+        return NextResponse.json({ error: "Duplicate starter slot." }, { status: 400 });
+      }
+      if (typeof s.playerId !== "string" || !s.playerId) {
+        return NextResponse.json({ error: "Missing starter player." }, { status: 400 });
+      }
+      seenStarterSlots.add(s.slotIndex);
+    }
+    if (seenStarterSlots.size !== 11) {
+      return NextResponse.json({ error: "Starting XI must cover all 11 formation slots." }, { status: 400 });
+    }
+
+    // Validate bench: must be exactly remaining 14 players, indexes 0..13 unique.
+    const seenBenchSlots = new Set<number>();
+    for (const b of benchInput) {
+      if (!Number.isInteger(b.slotIndex) || b.slotIndex < 0 || b.slotIndex > 13) {
+        return NextResponse.json({ error: "Invalid bench slot index." }, { status: 400 });
+      }
+      if (seenBenchSlots.has(b.slotIndex)) {
+        return NextResponse.json({ error: "Duplicate bench slot." }, { status: 400 });
+      }
+      if (typeof b.playerId !== "string" || !b.playerId) {
+        return NextResponse.json({ error: "Missing bench player." }, { status: 400 });
+      }
+      seenBenchSlots.add(b.slotIndex);
+    }
+    if (benchInput.length !== 14) {
+      return NextResponse.json({ error: "Bench must contain exactly 14 players." }, { status: 400 });
+    }
+
+    // No duplicate players across starters+bench.
+    const allPlayerIds = [...startersInput.map((s) => s.playerId), ...benchInput.map((b) => b.playerId)];
+    const uniquePlayerIds = new Set(allPlayerIds);
+    if (uniquePlayerIds.size !== allPlayerIds.length) {
+      return NextResponse.json({ error: "A player cannot appear more than once in the lineup." }, { status: 400 });
+    }
+
+    const ownership = await db.clubOwnership.findUnique({
+      where: { userId: user.id },
+      include: { club: { include: { players: { select: { id: true, mainPosition: true } } } } },
+    });
+    if (!ownership) return NextResponse.json({ error: "NO_CLUB" }, { status: 404 });
+
+    const clubPlayers = ownership.club.players;
+    if (clubPlayers.length !== 25) {
+      return NextResponse.json({ error: "Club squad is invalid." }, { status: 400 });
+    }
+
+    const clubPlayerIds = new Set(clubPlayers.map((p) => p.id));
+    for (const pid of allPlayerIds) {
+      if (!clubPlayerIds.has(pid)) {
+        return NextResponse.json({ error: "Lineup contains a player that does not belong to your club." }, { status: 400 });
+      }
+    }
+
+    // Ensure every squad player is included (11 + 14 = 25).
+    if (uniquePlayerIds.size !== 25) {
+      return NextResponse.json({ error: "Lineup must include every player in your 25-man squad." }, { status: 400 });
+    }
+    for (const p of clubPlayers) {
+      if (!uniquePlayerIds.has(p.id)) {
+        return NextResponse.json({ error: "Lineup is missing one or more squad players." }, { status: 400 });
+      }
+    }
+
+    // GK rule: exactly one starter assigned to GK slot, and that player must be a GK.
+    const gkSlot = formation.slots.find((s) => s.position === "GK");
+    if (!gkSlot) {
+      return NextResponse.json({ error: "Formation is missing a goalkeeper slot." }, { status: 400 });
+    }
+    const gkStarter = startersInput.find((s) => s.slotIndex === gkSlot.slotIndex);
+    if (!gkStarter) {
+      return NextResponse.json({ error: "A goalkeeper must be assigned to the GK slot." }, { status: 400 });
+    }
+    const gkPlayer = clubPlayers.find((p) => p.id === gkStarter.playerId);
+    if (!gkPlayer || gkPlayer.mainPosition !== "GK") {
+      return NextResponse.json({ error: "The GK slot must be filled by a goalkeeper." }, { status: 400 });
+    }
+    // Also ensure no other GK-position player is in starting XI? No - spec says "Prevent more than one goalkeeper in the starting XI".
+    const starterPlayerRecords = startersInput.map((s) => clubPlayers.find((p) => p.id === s.playerId)!);
+    const gkCount = starterPlayerRecords.filter((p) => p.mainPosition === "GK").length;
+    if (gkCount !== 1) {
+      return NextResponse.json({ error: "Starting XI must contain exactly one goalkeeper." }, { status: 400 });
+    }
+
+    // Build slot payloads
+    const starterSlots = startersInput.map((s) => {
+      const slotDef = formation.slots.find((fs) => fs.slotIndex === s.slotIndex)!;
+      const customX = typeof s.customX === "number" && Number.isFinite(s.customX) ? Math.min(100, Math.max(0, s.customX)) : null;
+      const customY = typeof s.customY === "number" && Number.isFinite(s.customY) ? Math.min(100, Math.max(0, s.customY)) : null;
+      return {
+        playerId: s.playerId,
+        slotType: "STARTER" as const,
+        slotIndex: s.slotIndex,
+        position: slotDef.position,
+        customX,
+        customY,
+      };
+    });
+
+    const benchSlots = benchInput.map((b) => {
+      const player = clubPlayers.find((p) => p.id === b.playerId)!;
+      return {
+        playerId: b.playerId,
+        slotType: "BENCH" as const,
+        slotIndex: b.slotIndex,
+        position: player.mainPosition,
+        customX: null as number | null,
+        customY: null as number | null,
+      };
+    });
+
+    const saved = await db.$transaction(async (tx) => {
+      const lineup = await tx.lineup.upsert({
+        where: { clubId: ownership.club.id },
+        update: { formation: formation.id },
+        create: { clubId: ownership.club.id, formation: formation.id },
+        select: { id: true },
+      });
+
+      await tx.lineupSlot.deleteMany({ where: { lineupId: lineup.id } });
+      await tx.lineupSlot.createMany({
+        data: [...starterSlots, ...benchSlots].map((s) => ({
+          lineupId: lineup.id,
+          playerId: s.playerId,
+          slotType: s.slotType,
+          slotIndex: s.slotIndex,
+          position: s.position,
+          customX: s.customX,
+          customY: s.customY,
+        })),
+      });
+
+      const updated = await tx.lineup.findUnique({
+        where: { id: lineup.id },
+        select: { formation: true, updatedAt: true },
+      });
+      return updated;
+    });
+
+    return NextResponse.json({
+      ok: true,
+      lineup: {
+        formation: saved?.formation ?? formation.id,
+        updatedAt: saved?.updatedAt ?? new Date().toISOString(),
+      },
+    });
+  } catch (error) {
+    console.error("Lineup POST error:", error);
+    return NextResponse.json({ error: "Failed to save lineup." }, { status: 500 });
+  }
+}

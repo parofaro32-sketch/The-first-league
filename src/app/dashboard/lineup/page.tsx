@@ -1,0 +1,831 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
+import ClubBadge from "@/components/ClubBadge";
+import { FORMATIONS, getFormation, DEFAULT_FORMATION_ID } from "@/lib/formations";
+
+type Player = {
+  id: string;
+  firstName: string;
+  lastName: string;
+  name: string;
+  age: number;
+  nationality: string;
+  ovr: number;
+  mainPosition: string;
+  secondaryPosition: string;
+  pace: number;
+  shooting: number;
+  passing: number;
+  dribbling: number;
+  defending: number;
+  physical: number;
+  goalkeeping: number;
+};
+
+type SlotData = {
+  playerId: string;
+  slotType: "STARTER" | "BENCH";
+  slotIndex: number;
+  position: string;
+  customX: number | null;
+  customY: number | null;
+};
+
+type LineupPayload = {
+  user: { id: string; username: string };
+  club: {
+    id: string;
+    name: string;
+    abbreviation: string;
+    primaryColor: string;
+    secondaryColor: string;
+    accentColor: string;
+    badgeShape: string;
+    serverId: string;
+    serverName: string;
+  };
+  players: Player[];
+  lineup: { formation: string; updatedAt: string; slots: SlotData[] } | null;
+};
+
+type StarterAssignment = {
+  slotIndex: number;
+  playerId: string;
+  customX: number | null;
+  customY: number | null;
+};
+
+type BenchAssignment = {
+  slotIndex: number;
+  playerId: string;
+};
+
+type Selection =
+  | { type: "starter"; slotIndex: number }
+  | { type: "bench"; slotIndex: number }
+  | null;
+
+export default function LineupEditorPage() {
+  const router = useRouter();
+  const [payload, setPayload] = useState<LineupPayload | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [formationId, setFormationId] = useState(DEFAULT_FORMATION_ID);
+  const [starters, setStarters] = useState<StarterAssignment[]>([]);
+  const [bench, setBench] = useState<BenchAssignment[]>([]);
+  const [selection, setSelection] = useState<Selection>(null);
+  const [saving, setSaving] = useState(false);
+  const [notice, setNotice] = useState<{ type: "error" | "success"; text: string } | null>(null);
+  const [dirty, setDirty] = useState(false);
+
+  // Drag state for moving players on pitch
+  const pitchRef = useRef<HTMLDivElement | null>(null);
+  const dragRef = useRef<{
+    slotIndex: number;
+    pointerId: number;
+    startX: number;
+    startY: number;
+    originX: number;
+    originY: number;
+    moved: boolean;
+  } | null>(null);
+  const [draggingSlot, setDraggingSlot] = useState<number | null>(null);
+
+  const load = useCallback(async () => {
+    setError(null);
+    try {
+      const res = await fetch("/api/lineup", { cache: "no-store" });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        if (res.status === 401) {
+          router.replace("/login?next=/dashboard/lineup");
+          return;
+        }
+        if (json.error === "NO_CLUB") {
+          router.replace("/servers");
+          return;
+        }
+        throw new Error(json.error || "Failed to load lineup.");
+      }
+      const data = json as LineupPayload;
+      setPayload(data);
+      hydrateFromPayload(data);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Failed to load lineup.");
+    } finally {
+      setLoading(false);
+    }
+  }, [router]);
+
+  function hydrateFromPayload(data: LineupPayload) {
+    const formation = getFormation(data.lineup?.formation || DEFAULT_FORMATION_ID);
+    setFormationId(formation.id);
+    const slots = data.lineup?.slots ?? [];
+    const starterSlots: StarterAssignment[] = formation.slots.map((fs) => {
+      const found = slots.find((s) => s.slotType === "STARTER" && s.slotIndex === fs.slotIndex);
+      return {
+        slotIndex: fs.slotIndex,
+        playerId: found?.playerId ?? "",
+        customX: found?.customX ?? null,
+        customY: found?.customY ?? null,
+      };
+    });
+    // If any starter missing (shouldn't happen), fill from unassigned.
+    const assigned = new Set(starterSlots.map((s) => s.playerId).filter(Boolean));
+    const allIds = data.players.map((p) => p.id);
+    const unassigned = allIds.filter((id) => !assigned.has(id));
+    for (const s of starterSlots) {
+      if (!s.playerId && unassigned.length > 0) {
+        s.playerId = unassigned.shift()!;
+      }
+    }
+
+    const assignedAfter = new Set(starterSlots.map((s) => s.playerId));
+    const benchPlayers = allIds.filter((id) => !assignedAfter.has(id));
+    // Preserve bench order from saved slots when possible.
+    const savedBench = slots
+      .filter((s) => s.slotType === "BENCH")
+      .sort((a, b) => a.slotIndex - b.slotIndex)
+      .map((s) => s.playerId)
+      .filter((id) => benchPlayers.includes(id));
+    const remainingBench = benchPlayers.filter((id) => !savedBench.includes(id));
+    const finalBench = [...savedBench, ...remainingBench].slice(0, 14);
+    const benchSlots: BenchAssignment[] = finalBench.map((playerId, idx) => ({ slotIndex: idx, playerId }));
+
+    // If somehow short, fill from anyone not used.
+    const used = new Set([...starterSlots.map((s) => s.playerId), ...benchSlots.map((b) => b.playerId)]);
+    for (const id of allIds) {
+      if (used.has(id)) continue;
+      if (starterSlots.some((s) => !s.playerId)) {
+        const slot = starterSlots.find((s) => !s.playerId)!;
+        slot.playerId = id;
+      } else if (benchSlots.length < 14) {
+        benchSlots.push({ slotIndex: benchSlots.length, playerId: id });
+      }
+      used.add(id);
+    }
+
+    setStarters(starterSlots);
+    setBench(benchSlots);
+    setSelection(null);
+    setDirty(false);
+  }
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  const playersById = useMemo(() => {
+    const map = new Map<string, Player>();
+    for (const p of payload?.players ?? []) map.set(p.id, p);
+    return map;
+  }, [payload]);
+
+  const formation = useMemo(() => getFormation(formationId), [formationId]);
+
+  function handleFormationChange(newFormationId: string) {
+    const next = getFormation(newFormationId);
+    setFormationId(next.id);
+    // Keep the same 11 players assigned by slotIndex. Reposition to new formation defaults (clear custom).
+    setStarters((prev) => {
+      const bySlot = new Map(prev.map((s) => [s.slotIndex, s]));
+      return next.slots.map((slot) => {
+        const existing = bySlot.get(slot.slotIndex);
+        return {
+          slotIndex: slot.slotIndex,
+          playerId: existing?.playerId ?? "",
+          customX: null,
+          customY: null,
+        };
+      });
+    });
+    setSelection(null);
+    setDirty(true);
+    setNotice(null);
+  }
+
+  function swapStarterWithStarter(aIndex: number, bIndex: number) {
+    if (aIndex === bIndex) return;
+    const formationDef = getFormation(formationId);
+    const slotA = formationDef.slots.find((s) => s.slotIndex === aIndex);
+    const slotB = formationDef.slots.find((s) => s.slotIndex === bIndex);
+    const starterA = starters.find((s) => s.slotIndex === aIndex);
+    const starterB = starters.find((s) => s.slotIndex === bIndex);
+    if (!slotA || !slotB || !starterA || !starterB) return;
+    const playerA = playersById.get(starterA.playerId);
+    const playerB = playersById.get(starterB.playerId);
+    if (!playerA || !playerB) return;
+
+    // Enforce GK slot rules.
+    if (slotA.position === "GK" && playerB.mainPosition !== "GK") {
+      setNotice({ type: "error", text: "The goalkeeper slot must be filled by a goalkeeper." });
+      return;
+    }
+    if (slotB.position === "GK" && playerA.mainPosition !== "GK") {
+      setNotice({ type: "error", text: "The goalkeeper slot must be filled by a goalkeeper." });
+      return;
+    }
+    if (slotA.position !== "GK" && playerB.mainPosition === "GK") {
+      setNotice({ type: "error", text: "A goalkeeper can only be placed in the GK slot." });
+      return;
+    }
+    if (slotB.position !== "GK" && playerA.mainPosition === "GK") {
+      setNotice({ type: "error", text: "A goalkeeper can only be placed in the GK slot." });
+      return;
+    }
+
+    setStarters((prev) => {
+      const next = prev.map((s) => ({ ...s }));
+      const a = next.find((s) => s.slotIndex === aIndex);
+      const b = next.find((s) => s.slotIndex === bIndex);
+      if (!a || !b) return prev;
+      // Swap player assignments; keep slot coordinates (so players trade positions on pitch).
+      const tmpId = a.playerId;
+      a.playerId = b.playerId;
+      b.playerId = tmpId;
+      return next;
+    });
+    setDirty(true);
+    setNotice(null);
+  }
+
+  function swapStarterWithBench(starterSlotIndex: number, benchSlotIndex: number) {
+    const formationDef = getFormation(formationId);
+    const targetSlot = formationDef.slots.find((s) => s.slotIndex === starterSlotIndex);
+    const starter = starters.find((s) => s.slotIndex === starterSlotIndex);
+    const benchEntry = bench.find((b) => b.slotIndex === benchSlotIndex);
+    if (!targetSlot || !starter || !benchEntry) return;
+
+    const starterPlayer = playersById.get(starter.playerId);
+    const benchPlayer = playersById.get(benchEntry.playerId);
+    if (!starterPlayer || !benchPlayer) return;
+
+    if (targetSlot.position === "GK" && benchPlayer.mainPosition !== "GK") {
+      setNotice({ type: "error", text: "The goalkeeper slot must be filled by a goalkeeper." });
+      return;
+    }
+    if (targetSlot.position !== "GK" && benchPlayer.mainPosition === "GK") {
+      setNotice({ type: "error", text: "A goalkeeper can only be placed in the GK slot." });
+      return;
+    }
+
+    setStarters((prev) =>
+      prev.map((s) => (s.slotIndex === starterSlotIndex ? { ...s, playerId: benchEntry.playerId } : s))
+    );
+    setBench((prev) =>
+      prev.map((b) => (b.slotIndex === benchSlotIndex ? { ...b, playerId: starter.playerId } : b))
+    );
+    setDirty(true);
+    setNotice(null);
+  }
+
+  function handleStarterClick(slotIndex: number) {
+    if (dragRef.current?.moved) return;
+    setNotice(null);
+    if (!selection) {
+      setSelection({ type: "starter", slotIndex });
+      return;
+    }
+    if (selection.type === "starter") {
+      if (selection.slotIndex === slotIndex) {
+        setSelection(null);
+      } else {
+        // Swap two starters (positions/assignments)
+        swapStarterWithStarter(selection.slotIndex, slotIndex);
+        setSelection(null);
+      }
+      return;
+    }
+    // bench selected -> swap into this starter slot
+    swapStarterWithBench(slotIndex, selection.slotIndex);
+    setSelection(null);
+  }
+
+  function handleBenchClick(benchSlotIndex: number) {
+    setNotice(null);
+    if (!selection) {
+      setSelection({ type: "bench", slotIndex: benchSlotIndex });
+      return;
+    }
+    if (selection.type === "bench") {
+      if (selection.slotIndex === benchSlotIndex) {
+        setSelection(null);
+      } else {
+        // swap two bench players
+        setBench((prev) => {
+          const next = prev.map((b) => ({ ...b }));
+          const a = next.find((b) => b.slotIndex === selection.slotIndex);
+          const b = next.find((b) => b.slotIndex === benchSlotIndex);
+          if (!a || !b) return prev;
+          const tmp = a.playerId;
+          a.playerId = b.playerId;
+          b.playerId = tmp;
+          return next;
+        });
+        setDirty(true);
+        setSelection(null);
+      }
+      return;
+    }
+    // starter selected -> swap with this bench player
+    swapStarterWithBench(selection.slotIndex, benchSlotIndex);
+    setSelection(null);
+  }
+
+  function getStarterPosition(slotIndex: number): { x: number; y: number } {
+    const slotDef = formation.slots.find((s) => s.slotIndex === slotIndex);
+    const starter = starters.find((s) => s.slotIndex === slotIndex);
+    return {
+      x: starter?.customX ?? slotDef?.x ?? 50,
+      y: starter?.customY ?? slotDef?.y ?? 50,
+    };
+  }
+
+  function onMarkerPointerDown(e: React.PointerEvent, slotIndex: number) {
+    // Only primary button
+    if (e.button !== 0) return;
+    const pos = getStarterPosition(slotIndex);
+    dragRef.current = {
+      slotIndex,
+      pointerId: e.pointerId,
+      startX: e.clientX,
+      startY: e.clientY,
+      originX: pos.x,
+      originY: pos.y,
+      moved: false,
+    };
+    setDraggingSlot(slotIndex);
+    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+  }
+
+  function onMarkerPointerMove(e: React.PointerEvent) {
+    const drag = dragRef.current;
+    if (!drag || drag.pointerId !== e.pointerId) return;
+    const rect = pitchRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    const dxPx = e.clientX - drag.startX;
+    const dyPx = e.clientY - drag.startY;
+    if (!drag.moved && Math.hypot(dxPx, dyPx) < 6) return;
+    drag.moved = true;
+    const dx = (dxPx / rect.width) * 100;
+    const dy = (dyPx / rect.height) * 100;
+    const nextX = Math.min(95, Math.max(5, drag.originX + dx));
+    const nextY = Math.min(96, Math.max(4, drag.originY + dy));
+    setStarters((prev) =>
+      prev.map((s) => (s.slotIndex === drag.slotIndex ? { ...s, customX: nextX, customY: nextY } : s))
+    );
+    setDirty(true);
+  }
+
+  function onMarkerPointerUp(e: React.PointerEvent) {
+    const drag = dragRef.current;
+    if (!drag || drag.pointerId !== e.pointerId) return;
+    // If moved, keep custom position. If not moved, treat as click.
+    const wasMoved = drag.moved;
+    dragRef.current = null;
+    setDraggingSlot(null);
+    if (!wasMoved) {
+      handleStarterClick(drag.slotIndex);
+    }
+  }
+
+  function resetPositions() {
+    setStarters((prev) => prev.map((s) => ({ ...s, customX: null, customY: null })));
+    setDirty(true);
+    setNotice({ type: "success", text: "Player positions reset to the formation defaults (not saved yet)." });
+  }
+
+  function autoFillBenchOrder() {
+    // Sort bench by GK first then OVR desc
+    setBench((prev) => {
+      const sorted = [...prev].sort((a, b) => {
+        const pa = playersById.get(a.playerId);
+        const pb = playersById.get(b.playerId);
+        if (!pa || !pb) return 0;
+        if (pa.mainPosition === "GK" && pb.mainPosition !== "GK") return -1;
+        if (pb.mainPosition === "GK" && pa.mainPosition !== "GK") return 1;
+        return pb.ovr - pa.ovr;
+      });
+      return sorted.map((b, idx) => ({ ...b, slotIndex: idx }));
+    });
+    setDirty(true);
+  }
+
+  async function saveLineup() {
+    setNotice(null);
+    // Basic client-side validation
+    if (starters.length !== 11) {
+      setNotice({ type: "error", text: "Starting XI must contain exactly 11 players." });
+      return;
+    }
+    const ids = new Set<string>();
+    for (const s of starters) {
+      if (!s.playerId) { setNotice({ type: "error", text: "Every starting slot must have a player." }); return; }
+      if (ids.has(s.playerId)) { setNotice({ type: "error", text: "Duplicate player detected in starting XI." }); return; }
+      ids.add(s.playerId);
+    }
+    for (const b of bench) {
+      if (!b.playerId) { setNotice({ type: "error", text: "Every bench slot must have a player." }); return; }
+      if (ids.has(b.playerId)) { setNotice({ type: "error", text: "Duplicate player detected in lineup." }); return; }
+      ids.add(b.playerId);
+    }
+    if (ids.size !== 25) {
+      setNotice({ type: "error", text: "Lineup must include all 25 squad players." });
+      return;
+    }
+
+    // GK check
+    const formationDef = getFormation(formationId);
+    const gkSlot = formationDef.slots.find((s) => s.position === "GK");
+    const gkStarter = starters.find((s) => s.slotIndex === gkSlot?.slotIndex);
+    const gkPlayer = gkStarter ? playersById.get(gkStarter.playerId) : null;
+    if (!gkPlayer || gkPlayer.mainPosition !== "GK") {
+      setNotice({ type: "error", text: "The GK slot must be filled by a goalkeeper." });
+      return;
+    }
+    const gkCount = starters.filter((s) => playersById.get(s.playerId)?.mainPosition === "GK").length;
+    if (gkCount !== 1) {
+      setNotice({ type: "error", text: "Starting XI must contain exactly one goalkeeper." });
+      return;
+    }
+
+    setSaving(true);
+    try {
+      const res = await fetch("/api/lineup", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          formation: formationId,
+          starters: starters.map((s) => ({
+            slotIndex: s.slotIndex,
+            playerId: s.playerId,
+            customX: s.customX,
+            customY: s.customY,
+          })),
+          bench: bench.map((b, idx) => ({ slotIndex: idx, playerId: b.playerId })),
+        }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setNotice({ type: "error", text: json.error || "Failed to save lineup." });
+        return;
+      }
+      setDirty(false);
+      setNotice({ type: "success", text: "Lineup saved successfully." });
+      // Refresh to reflect persisted state
+      setPayload((prev) => prev ? {
+        ...prev,
+        lineup: {
+          formation: formationId,
+          updatedAt: json.lineup?.updatedAt || new Date().toISOString(),
+          slots: [
+            ...starters.map((s) => ({
+              playerId: s.playerId,
+              slotType: "STARTER" as const,
+              slotIndex: s.slotIndex,
+              position: getFormation(formationId).slots.find((fs) => fs.slotIndex === s.slotIndex)?.position || "UNK",
+              customX: s.customX,
+              customY: s.customY,
+            })),
+            ...bench.map((b, idx) => ({
+              playerId: b.playerId,
+              slotType: "BENCH" as const,
+              slotIndex: idx,
+              position: playersById.get(b.playerId)?.mainPosition || "SUB",
+              customX: null,
+              customY: null,
+            })),
+          ],
+        },
+      } : prev);
+    } catch {
+      setNotice({ type: "error", text: "Network error while saving lineup." });
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  if (loading) {
+    return <main className="page-shell min-h-screen flex items-center justify-center"><p className="text-[#98a8a0]">Loading tactical board...</p></main>;
+  }
+
+  if (error || !payload) {
+    return (
+      <main className="page-shell min-h-screen flex items-center justify-center">
+        <div className="panel max-w-lg p-8 text-center">
+          <p className="font-display text-2xl font-800 uppercase text-[#f2f7f4]">Lineup unavailable</p>
+          <p className="mt-3 text-sm text-[#ffb0aa]">{error || "Something went wrong."}</p>
+          <div className="mt-5 flex justify-center gap-3">
+            <button className="btn-secondary px-4 py-2 text-[12px]" onClick={() => { setLoading(true); load(); }}>Retry</button>
+            <button className="btn-primary px-4 py-2 text-[12px]" onClick={() => router.push("/dashboard")}>Dashboard</button>
+          </div>
+        </div>
+      </main>
+    );
+  }
+
+  const club = payload.club;
+  const selectedStarterPlayer = selection?.type === "starter" ? playersById.get(starters.find(s => s.slotIndex === selection.slotIndex)?.playerId || "") : null;
+  const selectedBenchPlayer = selection?.type === "bench" ? playersById.get(bench.find(b => b.slotIndex === selection.slotIndex)?.playerId || "") : null;
+  const selectedPlayer = selectedStarterPlayer || selectedBenchPlayer || null;
+
+  return (
+    <main className="min-h-screen bg-[#070b09]">
+      {/* Header */}
+      <div className="border-b border-white/10 bg-[#0b1110]/95">
+        <div className="mx-auto flex max-w-[1700px] flex-col gap-4 px-5 py-4 md:px-8 lg:flex-row lg:items-center lg:justify-between">
+          <div className="flex items-center gap-4">
+            <button onClick={() => router.push("/dashboard")} className="font-display text-[12px] font-semibold tracking-[0.16em] text-[#8fa39a] uppercase hover:text-white">
+              ← Dashboard
+            </button>
+            <div className="h-5 w-px bg-white/10" />
+            <ClubBadge
+              abbreviation={club.abbreviation}
+              primaryColor={club.primaryColor}
+              secondaryColor={club.secondaryColor}
+              accentColor={club.accentColor}
+              shape={club.badgeShape}
+              size="sm"
+            />
+            <div>
+              <p className="font-display text-[10px] tracking-[0.2em] text-[#8fa39a] uppercase">{club.serverName}</p>
+              <p className="font-display text-lg font-800 uppercase tracking-[0.03em] text-[#f2f7f4]">{club.name}</p>
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-3">
+            <div className="flex items-center gap-3 border border-white/10 bg-white/[0.03] px-3 py-2">
+              <label className="font-display text-[10px] tracking-[0.18em] text-[#8fa39a] uppercase" htmlFor="formation-select">Formation</label>
+              <select
+                id="formation-select"
+                className="bg-transparent font-display text-base font-700 uppercase tracking-[0.04em] text-[#f2f7f4] outline-none"
+                value={formationId}
+                onChange={(e) => handleFormationChange(e.target.value)}
+              >
+                {FORMATIONS.map((f) => (
+                  <option key={f.id} value={f.id} style={{ color: "#111" }}>{f.name}</option>
+                ))}
+              </select>
+            </div>
+            <button className="btn-secondary px-4 py-2.5 text-[12px]" onClick={resetPositions} type="button">Reset positions</button>
+            <button className="btn-primary px-5 py-2.5 text-[12px]" onClick={saveLineup} disabled={saving}>
+              {saving ? "Saving..." : dirty ? "Save lineup *" : "Save lineup"}
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <div className="mx-auto max-w-[1700px] px-5 py-6 md:px-8">
+        <div className="mb-5 flex flex-col gap-3 md:flex-row md:items-end md:justify-between">
+          <div>
+            <p className="font-display text-[11px] tracking-[0.26em] text-[#b8ff3c] uppercase">Tactical Board</p>
+            <h1 className="font-display mt-2 text-4xl font-800 uppercase tracking-[0.02em] text-[#f2f7f4] sm:text-5xl">Edit lineup</h1>
+            <p className="mt-2 max-w-3xl text-sm leading-7 text-[#98a8a0]">
+              Click a player to select, then click another player or slot to swap. Drag a player on the pitch to adjust their position. 
+              Changes are saved only when you press <span className="text-[#eef5f1]">Save lineup</span>.
+            </p>
+          </div>
+          <div className="panel px-4 py-3 text-sm text-[#cddad3]">
+            <span className="text-[#8fa39a]">Selected: </span>
+            {selectedPlayer ? (
+              <span className="font-semibold text-[#f2f7f4]">
+                {selectedPlayer.name} <span className="text-[#b8ff3c]">({selectedPlayer.mainPosition} {selectedPlayer.ovr})</span>
+              </span>
+            ) : (
+              <span className="text-[#8fa39a]">None</span>
+            )}
+          </div>
+        </div>
+
+        {notice && (
+          <div className={`mb-5 border px-4 py-3 text-sm ${
+            notice.type === "error"
+              ? "border-[#ff6a5f]/30 bg-[#ff6a5f]/8 text-[#ffb0aa]"
+              : "border-[#b8ff3c]/30 bg-[#b8ff3c]/8 text-[#dcead8]"
+          }`}>
+            {notice.text}
+          </div>
+        )}
+
+        <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_420px]">
+          {/* Pitch */}
+          <section className="panel p-4 md:p-5">
+            <div className="mb-4 flex items-center justify-between gap-4 border-b border-white/10 pb-4">
+              <div>
+                <p className="font-display text-[10px] tracking-[0.2em] text-[#8fa39a] uppercase">Starting XI</p>
+                <p className="font-display mt-1 text-2xl font-800 uppercase text-[#f2f7f4]">{formation.name}</p>
+              </div>
+              <div className="text-right text-[11px] tracking-[0.08em] text-[#8fa39a] uppercase">
+                <p>11 on pitch</p>
+                <p>{bench.length} on bench</p>
+              </div>
+            </div>
+
+            <div className="mx-auto max-w-[860px]">
+              <div
+                ref={pitchRef}
+                className="relative w-full overflow-hidden border border-[#d7e7d8]/20"
+                style={{ aspectRatio: "3 / 4.2", touchAction: "none" }}
+              >
+                {/* Pitch surface */}
+                <div className="absolute inset-0 pitch-surface" />
+                <div className="absolute inset-0 bg-[radial-gradient(ellipse_60%_30%_at_50%_10%,rgba(255,255,255,0.08),transparent_70%)]" />
+                {/* Markings */}
+                <div className="absolute inset-[4%] border-2 border-white/35" />
+                <div className="absolute left-[4%] right-[4%] top-1/2 h-[2px] -translate-y-1/2 bg-white/35" />
+                <div className="absolute left-1/2 top-1/2 h-[18%] w-[28%] -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white/35" />
+                <div className="absolute left-1/2 top-1/2 h-2 w-2 -translate-x-1/2 -translate-y-1/2 rounded-full bg-white/60" />
+                {/* Top penalty box */}
+                <div className="absolute left-1/2 top-[4%] h-[14%] w-[44%] -translate-x-1/2 border-x-2 border-b-2 border-white/35" />
+                <div className="absolute left-1/2 top-[4%] h-[5%] w-[20%] -translate-x-1/2 border-x-2 border-b-2 border-white/35" />
+                <div className="absolute left-1/2 top-[15%] h-2 w-2 -translate-x-1/2 rounded-full bg-white/60" />
+                <div className="absolute left-1/2 top-[18%] h-[6%] w-[18%] -translate-x-1/2 rounded-b-full border-x-2 border-b-2 border-white/30" />
+                {/* Bottom penalty box */}
+                <div className="absolute bottom-[4%] left-1/2 h-[14%] w-[44%] -translate-x-1/2 border-x-2 border-t-2 border-white/35" />
+                <div className="absolute bottom-[4%] left-1/2 h-[5%] w-[20%] -translate-x-1/2 border-x-2 border-t-2 border-white/35" />
+                <div className="absolute bottom-[15%] left-1/2 h-2 w-2 -translate-x-1/2 rounded-full bg-white/60" />
+                <div className="absolute bottom-[18%] left-1/2 h-[6%] w-[18%] -translate-x-1/2 rounded-t-full border-x-2 border-t-2 border-white/30" />
+                {/* Corner arcs */}
+                <div className="absolute left-[4%] top-[4%] h-6 w-6 rounded-br-full border-r-2 border-b-2 border-white/30" />
+                <div className="absolute right-[4%] top-[4%] h-6 w-6 rounded-bl-full border-l-2 border-b-2 border-white/30" />
+                <div className="absolute bottom-[4%] left-[4%] h-6 w-6 rounded-tr-full border-r-2 border-t-2 border-white/30" />
+                <div className="absolute bottom-[4%] right-[4%] h-6 w-6 rounded-tl-full border-l-2 border-t-2 border-white/30" />
+
+                {/* Players */}
+                {formation.slots.map((slotDef) => {
+                  const starter = starters.find((s) => s.slotIndex === slotDef.slotIndex);
+                  const player = starter ? playersById.get(starter.playerId) : null;
+                  const x = starter?.customX ?? slotDef.x;
+                  const y = starter?.customY ?? slotDef.y;
+                  const isSelected = selection?.type === "starter" && selection.slotIndex === slotDef.slotIndex;
+                  const isDragging = draggingSlot === slotDef.slotIndex;
+                  const isGK = slotDef.position === "GK";
+                  return (
+                    <div
+                      key={slotDef.slotIndex}
+                      className="absolute -translate-x-1/2 -translate-y-1/2 select-none"
+                      style={{ left: `${x}%`, top: `${y}%`, zIndex: isDragging ? 30 : isSelected ? 20 : 10 }}
+                      onPointerDown={(e) => onMarkerPointerDown(e, slotDef.slotIndex)}
+                      onPointerMove={onMarkerPointerMove}
+                      onPointerUp={onMarkerPointerUp}
+                      onPointerCancel={() => { dragRef.current = null; setDraggingSlot(null); }}
+                    >
+                      <button
+                        type="button"
+                        className={`group flex flex-col items-center outline-none ${isDragging ? "cursor-grabbing" : "cursor-grab"}`}
+                        onClick={(e) => e.preventDefault()}
+                        aria-label={player ? `${player.name}, ${slotDef.position}` : `Empty ${slotDef.position} slot`}
+                      >
+                        <div
+                          className={`flex h-11 w-11 items-center justify-center rounded-full border-2 text-[12px] font-800 shadow-[0_6px_16px_rgba(0,0,0,0.35)] transition-transform md:h-12 md:w-12 ${
+                            isSelected ? "scale-110 ring-2 ring-[#b8ff3c] ring-offset-2 ring-offset-[#1a6f3f]" : "hover:scale-105"
+                          }`}
+                          style={{
+                            backgroundColor: isGK ? club.secondaryColor : club.primaryColor,
+                            color: isGK ? club.primaryColor : club.secondaryColor,
+                            borderColor: isSelected ? "#b8ff3c" : club.secondaryColor,
+                          }}
+                        >
+                          {player ? player.ovr : "--"}
+                        </div>
+                        <div className={`mt-1 min-w-[74px] max-w-[92px] rounded-sm px-1.5 py-1 text-center shadow-md ${isSelected ? "bg-[#b8ff3c] text-[#10210f]" : "bg-black/70 text-white"}`}>
+                          <p className="truncate text-[9px] font-800 uppercase tracking-[0.03em] md:text-[10px]">
+                            {player ? player.lastName : "Empty"}
+                          </p>
+                          <p className={`text-[8px] font-700 tracking-[0.1em] uppercase ${isSelected ? "text-[#173016]" : "text-[#d5e2da]"}`}>
+                            {slotDef.position}{player ? ` · ${player.mainPosition}` : ""}
+                          </p>
+                        </div>
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="mt-4 flex flex-wrap gap-x-5 gap-y-2 text-[11px] tracking-[0.06em] text-[#8fa39a]">
+              <span><span className="text-[#b8ff3c]">Click</span> to select/swap</span>
+              <span><span className="text-[#b8ff3c]">Drag</span> to move position</span>
+              <span><span className="text-[#b8ff3c]">Bench</span> click to substitute</span>
+            </div>
+          </section>
+
+          {/* Right panel */}
+          <section className="flex flex-col gap-5">
+            {/* Bench */}
+            <div className="panel p-4 md:p-5">
+              <div className="flex items-center justify-between gap-3 border-b border-white/10 pb-4">
+                <div>
+                  <p className="font-display text-[10px] tracking-[0.2em] text-[#8fa39a] uppercase">Substitutes / Bench</p>
+                  <p className="font-display mt-1 text-2xl font-800 uppercase text-[#f2f7f4]">{bench.length} players</p>
+                </div>
+                <button className="text-[11px] font-semibold tracking-[0.08em] text-[#8fa39a] uppercase hover:text-[#b8ff3c]" onClick={autoFillBenchOrder} type="button">
+                  Sort bench
+                </button>
+              </div>
+              <div className="mt-3 grid gap-2 sm:grid-cols-2 xl:grid-cols-1">
+                {bench.map((b) => {
+                  const p = playersById.get(b.playerId);
+                  if (!p) return null;
+                  const isSelected = selection?.type === "bench" && selection.slotIndex === b.slotIndex;
+                  return (
+                    <button
+                      key={`bench-${b.slotIndex}-${b.playerId}`}
+                      type="button"
+                      onClick={() => handleBenchClick(b.slotIndex)}
+                      className={`flex w-full items-center gap-3 border px-3 py-2.5 text-left transition-all ${
+                        isSelected
+                          ? "border-[#b8ff3c]/50 bg-[#b8ff3c]/10"
+                          : "border-white/8 bg-white/[0.02] hover:border-white/20 hover:bg-white/[0.04]"
+                      }`}
+                    >
+                      <div className={`flex h-9 w-9 flex-none items-center justify-center font-display text-sm font-800 ${
+                        p.mainPosition === "GK" ? "bg-[#e7c66a]/15 text-[#e7c66a]" : "bg-white/[0.06] text-[#eef5f1]"
+                      }`}>
+                        {p.ovr}
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-sm font-semibold text-[#eef5f1]">{p.name}</p>
+                        <p className="text-[11px] tracking-[0.04em] text-[#8fa39a] uppercase">{p.mainPosition} · {p.secondaryPosition} · {p.nationality}</p>
+                      </div>
+                      <div className="text-right">
+                        <p className="font-display text-[10px] tracking-[0.12em] text-[#7f8f87] uppercase">Bench</p>
+                        <p className="text-[11px] text-[#aab7b0]">Age {p.age}</p>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Squad details */}
+            <div className="panel p-4 md:p-5">
+              <div className="border-b border-white/10 pb-4">
+                <p className="font-display text-[10px] tracking-[0.2em] text-[#8fa39a] uppercase">Selected player</p>
+                {selectedPlayer ? (
+                  <div className="mt-3">
+                    <div className="flex items-start justify-between gap-3">
+                      <div>
+                        <p className="font-display text-2xl font-800 uppercase text-[#f2f7f4]">{selectedPlayer.name}</p>
+                        <p className="mt-1 text-sm text-[#93a39a]">{selectedPlayer.nationality} · Age {selectedPlayer.age}</p>
+                      </div>
+                      <div className="border border-[#b8ff3c]/25 bg-[#b8ff3c]/10 px-3 py-2 text-center">
+                        <p className="font-display text-[10px] tracking-[0.16em] text-[#9fb59e] uppercase">OVR</p>
+                        <p className="font-display text-2xl font-800 text-[#b8ff3c]">{selectedPlayer.ovr}</p>
+                      </div>
+                    </div>
+                    <div className="mt-4 grid grid-cols-2 gap-2 text-sm">
+                      <div className="border border-white/8 bg-black/15 px-3 py-2"><span className="text-[#8fa39a]">Main:</span> <span className="text-[#eef5f1]">{selectedPlayer.mainPosition}</span></div>
+                      <div className="border border-white/8 bg-black/15 px-3 py-2"><span className="text-[#8fa39a]">Alt:</span> <span className="text-[#eef5f1]">{selectedPlayer.secondaryPosition}</span></div>
+                    </div>
+                    <div className="mt-4 grid grid-cols-2 gap-x-4 gap-y-2 text-[12px]">
+                      <Attr label="PAC" value={selectedPlayer.pace} />
+                      <Attr label="SHO" value={selectedPlayer.shooting} />
+                      <Attr label="PAS" value={selectedPlayer.passing} />
+                      <Attr label="DRI" value={selectedPlayer.dribbling} />
+                      <Attr label="DEF" value={selectedPlayer.defending} />
+                      <Attr label="PHY" value={selectedPlayer.physical} />
+                    </div>
+                    <p className="mt-4 text-[12px] leading-6 text-[#8fa39a]">
+                      Tip: select this player, then click a pitch slot or bench player to swap.
+                    </p>
+                  </div>
+                ) : (
+                  <p className="mt-3 text-sm leading-6 text-[#93a39a]">
+                    Select a player on the pitch or bench to view details and make substitutions.
+                  </p>
+                )}
+              </div>
+
+              <div className="mt-4">
+                <p className="font-display text-[10px] tracking-[0.2em] text-[#8fa39a] uppercase">Lineup rules</p>
+                <ul className="mt-3 space-y-2 text-[12px] leading-5 text-[#aab7b0]">
+                  <li>• Exactly 11 starters and 14 bench players.</li>
+                  <li>• Only one goalkeeper can be in the starting XI.</li>
+                  <li>• The GK slot must be occupied by a goalkeeper.</li>
+                  <li>• No player can appear twice.</li>
+                  <li>• Save to persist formation, positions, and substitutes.</li>
+                </ul>
+              </div>
+            </div>
+          </section>
+        </div>
+      </div>
+    </main>
+  );
+}
+
+function Attr({ label, value }: { label: string; value: number }) {
+  return (
+    <div>
+      <div className="mb-1 flex items-center justify-between">
+        <span className="font-display text-[10px] tracking-[0.14em] text-[#8fa39a] uppercase">{label}</span>
+        <span className="font-display text-sm font-700 text-[#eef5f1]">{value}</span>
+      </div>
+      <div className="h-1.5 bg-white/8">
+        <div className="h-full bg-[#b8ff3c]" style={{ width: `${Math.min(100, Math.max(0, value))}%` }} />
+      </div>
+    </div>
+  );
+}

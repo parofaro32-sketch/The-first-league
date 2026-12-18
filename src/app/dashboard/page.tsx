@@ -1,0 +1,429 @@
+"use client";
+
+import { useEffect, useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
+import ClubBadge from "@/components/ClubBadge";
+import { getFormation } from "@/lib/formations";
+
+type Player = {
+  id: string;
+  firstName: string;
+  lastName: string;
+  name: string;
+  age: number;
+  nationality: string;
+  ovr: number;
+  mainPosition: string;
+  secondaryPosition: string;
+  pace: number;
+  shooting: number;
+  passing: number;
+  dribbling: number;
+  defending: number;
+  physical: number;
+  goalkeeping: number;
+};
+
+type Slot = {
+  playerId: string;
+  slotType: "STARTER" | "BENCH";
+  slotIndex: number;
+  position: string;
+  customX: number | null;
+  customY: number | null;
+};
+
+type DashboardData = {
+  user: { id: string; username: string };
+  club: {
+    id: string;
+    name: string;
+    shortName: string;
+    abbreviation: string;
+    primaryColor: string;
+    secondaryColor: string;
+    accentColor: string;
+    badgeShape: string;
+    city: string;
+    foundedYear: number;
+    serverId: string;
+    serverName: string;
+  };
+  players: Player[];
+  lineup: {
+    formation: string;
+    updatedAt: string;
+    slots: Slot[];
+  } | null;
+};
+
+export default function DashboardPage() {
+  const router = useRouter();
+  const [data, setData] = useState<DashboardData | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [showResign, setShowResign] = useState(false);
+  const [resignText, setResignText] = useState("");
+  const [resigning, setResigning] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  useEffect(() => {
+    let mounted = true;
+    (async () => {
+      try {
+        const res = await fetch("/api/dashboard", { cache: "no-store" });
+        const json = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          if (res.status === 401) {
+            router.replace("/login?next=/dashboard");
+            return;
+          }
+          if (json.error === "NO_CLUB") {
+            router.replace("/servers");
+            return;
+          }
+          throw new Error(json.error || "Failed to load dashboard.");
+        }
+        if (mounted) setData(json);
+      } catch (e) {
+        if (mounted) setError(e instanceof Error ? e.message : "Failed to load dashboard.");
+      } finally {
+        if (mounted) setLoading(false);
+      }
+    })();
+    return () => {
+      mounted = false;
+    };
+  }, [router]);
+
+  const derived = useMemo(() => {
+    if (!data) return null;
+    const playersById = new Map(data.players.map((p) => [p.id, p]));
+    const formation = getFormation(data.lineup?.formation || "4-3-3");
+    const slots = data.lineup?.slots ?? [];
+    const starters = slots
+      .filter((s) => s.slotType === "STARTER")
+      .sort((a, b) => a.slotIndex - b.slotIndex)
+      .map((s) => ({ ...s, player: playersById.get(s.playerId) }))
+      .filter((s): s is typeof s & { player: Player } => !!s.player);
+    const bench = slots
+      .filter((s) => s.slotType === "BENCH")
+      .sort((a, b) => a.slotIndex - b.slotIndex)
+      .map((s) => ({ ...s, player: playersById.get(s.playerId) }))
+      .filter((s): s is typeof s & { player: Player } => !!s.player);
+    const avgOvr = data.players.length
+      ? (data.players.reduce((sum, p) => sum + p.ovr, 0) / data.players.length).toFixed(1)
+      : "0.0";
+    const topPlayer = [...data.players].sort((a, b) => b.ovr - a.ovr)[0];
+    return { playersById, formation, starters, bench, avgOvr, topPlayer };
+  }, [data]);
+
+  async function handleResign() {
+    if (!data) return;
+    setResigning(true);
+    setNotice(null);
+    try {
+      const res = await fetch("/api/clubs/resign", { method: "POST" });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setNotice(json.error || "Failed to resign.");
+        return;
+      }
+      router.push("/servers");
+      router.refresh();
+    } catch {
+      setNotice("Network error while resigning.");
+    } finally {
+      setResigning(false);
+    }
+  }
+
+  if (loading) {
+    return <main className="page-shell min-h-screen flex items-center justify-center"><p className="text-[#98a8a0]">Loading club dashboard...</p></main>;
+  }
+
+  if (error || !data || !derived) {
+    return (
+      <main className="page-shell min-h-screen flex items-center justify-center">
+        <div className="panel max-w-lg p-8 text-center">
+          <p className="font-display text-2xl font-800 uppercase text-[#f2f7f4]">Dashboard unavailable</p>
+          <p className="mt-3 text-sm text-[#ffb0aa]">{error || "Something went wrong."}</p>
+          <div className="mt-5 flex justify-center gap-3">
+            <button className="btn-secondary px-4 py-2 text-[12px]" onClick={() => window.location.reload()}>Retry</button>
+            <button className="btn-primary px-4 py-2 text-[12px]" onClick={() => router.push("/menu")}>Menu</button>
+          </div>
+        </div>
+      </main>
+    );
+  }
+
+  const { club, user, players } = data;
+  const { starters, bench, avgOvr, formation, topPlayer } = derived;
+
+  return (
+    <main className="min-h-screen bg-[#070b09]">
+      {/* Top bar */}
+      <div className="border-b border-white/10 bg-[#0b1110]/90 backdrop-blur-sm">
+        <div className="mx-auto flex max-w-[1600px] items-center justify-between gap-4 px-5 py-4 md:px-8">
+          <div className="flex items-center gap-4">
+            <button onClick={() => router.push("/menu")} className="font-display text-[12px] font-semibold tracking-[0.16em] text-[#8fa39a] uppercase hover:text-white">
+              ← Menu
+            </button>
+            <div className="hidden h-5 w-px bg-white/10 sm:block" />
+            <div className="hidden items-center gap-3 sm:flex">
+              <ClubBadge
+                abbreviation={club.abbreviation}
+                primaryColor={club.primaryColor}
+                secondaryColor={club.secondaryColor}
+                accentColor={club.accentColor}
+                shape={club.badgeShape}
+                size="sm"
+              />
+              <span className="font-display text-sm font-700 uppercase tracking-[0.06em] text-[#eef5f1]">{club.name}</span>
+            </div>
+          </div>
+          <div className="flex items-center gap-3">
+            <div className="text-right">
+              <p className="font-display text-sm font-700 uppercase tracking-[0.06em] text-[#f2f7f4]">{user.username}</p>
+              <p className="text-[10px] tracking-[0.12em] text-[#82938a] uppercase">Manager</p>
+            </div>
+            <div className="flex h-9 w-9 items-center justify-center border border-white/15 bg-white/5 font-display text-xs font-700 text-[#b8ff3c]">
+              {user.username.slice(0, 2).toUpperCase()}
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Hero */}
+      <section className="relative overflow-hidden border-b border-white/10">
+        <div className="absolute inset-0" style={{ background: `linear-gradient(120deg, ${club.primaryColor}22 0%, transparent 35%, transparent 65%, #0a100d 100%), linear-gradient(180deg, #101916 0%, #090d0c 100%)` }} />
+        <div className="absolute inset-y-0 right-0 w-1/2 opacity-[0.07]" style={{ backgroundImage: "linear-gradient(rgba(255,255,255,0.08) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,0.08) 1px, transparent 1px)", backgroundSize: "48px 48px" }} />
+        <div className="relative mx-auto grid max-w-[1600px] gap-8 px-5 py-8 md:px-8 lg:grid-cols-[auto_1fr_auto] lg:items-center lg:py-10">
+          <div className="flex items-center gap-5">
+            <div className="pulse-glow rounded-sm">
+              <ClubBadge
+                abbreviation={club.abbreviation}
+                primaryColor={club.primaryColor}
+                secondaryColor={club.secondaryColor}
+                accentColor={club.accentColor}
+                shape={club.badgeShape}
+                size="lg"
+              />
+            </div>
+            <div>
+              <p className="font-display text-[12px] font-semibold tracking-[0.28em] text-[#b8ff3c] uppercase">
+                {club.serverName} <span className="text-[#6f8078]">/</span> {club.city}
+              </p>
+              <h1 className="font-display mt-2 text-5xl font-800 uppercase leading-[0.9] tracking-[0.02em] text-[#f2f7f4] sm:text-6xl">
+                {club.name}
+              </h1>
+              <p className="mt-3 text-sm text-[#98a8a0]">
+                Manager: <span className="text-[#eef5f1]">{user.username}</span>
+                <span className="mx-2 text-[#56645d]">·</span>
+                Est. {club.foundedYear}
+              </p>
+            </div>
+          </div>
+
+          <div className="hidden lg:block" />
+
+          <div className="flex flex-wrap gap-3">
+            <button className="btn-primary px-5 py-3 text-[13px]" onClick={() => router.push("/dashboard/lineup")}>
+              Edit lineup
+            </button>
+            <button className="btn-secondary px-5 py-3 text-[13px]" onClick={() => {
+              const el = document.getElementById("squad-section");
+              el?.scrollIntoView({ behavior: "smooth" });
+            }}>
+              Squad overview
+            </button>
+            <button className="btn-danger px-5 py-3 text-[13px]" onClick={() => { setNotice(null); setResignText(""); setShowResign(true); }}>
+              Resign
+            </button>
+          </div>
+        </div>
+      </section>
+
+      {/* Stats */}
+      <div className="mx-auto max-w-[1600px] px-5 py-6 md:px-8">
+        {notice && (
+          <div className="mb-5 border border-[#ff6a5f]/30 bg-[#ff6a5f]/8 px-4 py-3 text-sm text-[#ffb0aa]">{notice}</div>
+        )}
+        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+          <StatCard label="Formation" value={formation.name} sub="Active tactical setup" />
+          <StatCard label="Squad size" value={String(players.length)} sub="Registered players" />
+          <StatCard label="Average OVR" value={avgOvr} sub={topPlayer ? `Top player: ${topPlayer.name} (${topPlayer.ovr})` : "Squad rating"} />
+          <StatCard label="Server" value={club.serverName} sub="League world" accent />
+        </div>
+
+        <div className="mt-6 grid gap-6 xl:grid-cols-[1.05fr_0.95fr]">
+          {/* Starting XI */}
+          <section className="panel p-5 md:p-6">
+            <div className="flex items-end justify-between gap-4 border-b border-white/10 pb-4">
+              <div>
+                <p className="font-display text-[11px] tracking-[0.24em] text-[#b8ff3c] uppercase">Team Management</p>
+                <h2 className="font-display mt-2 text-3xl font-800 uppercase text-[#f2f7f4]">Starting XI</h2>
+                <p className="mt-1 text-sm text-[#93a39a]">{formation.name} · {starters.length} starters selected</p>
+              </div>
+              <button className="btn-secondary px-4 py-2 text-[12px]" onClick={() => router.push("/dashboard/lineup")}>
+                Edit lineup
+              </button>
+            </div>
+
+            {/* Mini pitch */}
+            <div className="mt-5 overflow-hidden border border-white/10 bg-[#145a35]">
+              <div className="relative mx-auto aspect-[4/5] max-h-[560px] w-full max-w-[520px]">
+                <div className="absolute inset-0 pitch-surface opacity-90" />
+                <div className="absolute inset-[4%] border border-white/25" />
+                <div className="absolute left-[4%] right-[4%] top-1/2 h-px bg-white/25" />
+                <div className="absolute left-1/2 top-1/2 h-[18%] w-[28%] -translate-x-1/2 -translate-y-1/2 rounded-full border border-white/25" />
+                <div className="absolute left-1/2 top-[4%] h-[12%] w-[38%] -translate-x-1/2 border-x border-b border-white/25" />
+                <div className="absolute bottom-[4%] left-1/2 h-[12%] w-[38%] -translate-x-1/2 border-x border-t border-white/25" />
+                <div className="absolute left-1/2 top-[4%] h-[4%] w-[16%] -translate-x-1/2 border-x border-b border-white/20" />
+                <div className="absolute bottom-[4%] left-1/2 h-[4%] w-[16%] -translate-x-1/2 border-x border-t border-white/20" />
+                {formation.slots.map((slot) => {
+                  const starter = starters.find((s) => s.slotIndex === slot.slotIndex);
+                  const p = starter?.player;
+                  const x = starter?.customX ?? slot.x;
+                  const y = starter?.customY ?? slot.y;
+                  return (
+                    <div
+                      key={slot.slotIndex}
+                      className="absolute -translate-x-1/2 -translate-y-1/2 text-center"
+                      style={{ left: `${x}%`, top: `${y}%`, width: "84px" }}
+                    >
+                      <div className="mx-auto flex h-9 w-9 items-center justify-center rounded-full border-2 border-white/80 bg-[#0f1a16] text-[10px] font-800 text-white shadow-lg"
+                        style={{ backgroundColor: club.primaryColor, color: club.secondaryColor, borderColor: club.secondaryColor }}
+                        title={p ? p.name : slot.position}
+                      >
+                        {p ? p.ovr : "—"}
+                      </div>
+                      <div className="mt-1 rounded-sm bg-black/55 px-1 py-0.5">
+                        <p className="truncate text-[9px] font-700 uppercase tracking-[0.03em] text-white">
+                          {p ? p.lastName : slot.position}
+                        </p>
+                        <p className="text-[8px] tracking-[0.08em] text-[#d6e2db] uppercase">{slot.position}</p>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          </section>
+
+          {/* Squad overview / list */}
+          <section className="panel p-5 md:p-6" id="squad-section">
+            <div className="flex items-end justify-between gap-4 border-b border-white/10 pb-4">
+              <div>
+                <p className="font-display text-[11px] tracking-[0.24em] text-[#b8ff3c] uppercase">Squad Overview</p>
+                <h2 className="font-display mt-2 text-3xl font-800 uppercase text-[#f2f7f4]">Full roster</h2>
+                <p className="mt-1 text-sm text-[#93a39a]">{players.length} players · {bench.length} on bench</p>
+              </div>
+            </div>
+
+            <div className="mt-4 overflow-auto">
+              <table className="w-full min-w-[560px] border-collapse text-left text-sm">
+                <thead>
+                  <tr className="border-b border-white/10 text-[10px] tracking-[0.14em] text-[#8fa39a] uppercase">
+                    <th className="py-3 pr-3 font-semibold">Player</th>
+                    <th className="py-3 pr-3 font-semibold">Pos</th>
+                    <th className="py-3 pr-3 font-semibold">Age</th>
+                    <th className="py-3 pr-3 font-semibold">Nat</th>
+                    <th className="py-3 pr-3 font-semibold">OVR</th>
+                    <th className="py-3 font-semibold">Status</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {[...starters.map((s) => ({ ...s.player, status: "Starter", slotPos: s.position })), ...bench.map((s) => ({ ...s.player, status: "Bench", slotPos: s.position }))].map((p) => (
+                    <tr key={p.id} className="border-b border-white/6 hover:bg-white/[0.02]">
+                      <td className="py-3 pr-3">
+                        <div className="flex items-center gap-3">
+                          <span className="inline-flex h-7 w-7 items-center justify-center bg-white/[0.05] font-display text-[10px] font-700 text-[#cfe0d7]">
+                            {p.mainPosition}
+                          </span>
+                          <div>
+                            <p className="font-medium text-[#eef5f1]">{p.name}</p>
+                            <p className="text-[11px] text-[#7f8f87]">{p.secondaryPosition} secondary</p>
+                          </div>
+                        </div>
+                      </td>
+                      <td className="py-3 pr-3 text-[#d5e2da]">{p.mainPosition}</td>
+                      <td className="py-3 pr-3 text-[#c9d6cf]">{p.age}</td>
+                      <td className="py-3 pr-3 text-[#c9d6cf]">{p.nationality}</td>
+                      <td className="py-3 pr-3">
+                        <span className={`font-display text-base font-800 ${p.ovr >= 80 ? "text-[#b8ff3c]" : p.ovr >= 72 ? "text-[#e7c66a]" : "text-[#d7e2db]"}`}>
+                          {p.ovr}
+                        </span>
+                      </td>
+                      <td className="py-3">
+                        <span className={`inline-flex border px-2 py-1 text-[10px] font-700 tracking-[0.1em] uppercase ${
+                          p.status === "Starter"
+                            ? "border-[#b8ff3c]/25 bg-[#b8ff3c]/10 text-[#b8ff3c]"
+                            : "border-white/10 bg-white/[0.03] text-[#aab7b0]"
+                        }`}>
+                          {p.status}
+                        </span>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        </div>
+      </div>
+
+      {/* Resign modal */}
+      {showResign && (
+        <div className="modal-backdrop" onClick={() => !resigning && setShowResign(false)}>
+          <div className="panel w-full max-w-lg p-6 md:p-7" onClick={(e) => e.stopPropagation()}>
+            <p className="font-display text-[11px] tracking-[0.26em] text-[#ff8a82] uppercase">Resign from club</p>
+            <h2 className="font-display mt-3 text-4xl font-800 uppercase text-[#f2f7f4]">Leave {club.name}?</h2>
+            <p className="mt-4 text-sm leading-7 text-[#a8b7af]">
+              This will remove you as manager of <span className="text-[#eef5f1]">{club.name}</span>. 
+              The club and its squad will remain, and the club will become available for another manager.
+              Your account will <span className="text-[#eef5f1]">not</span> be deleted.
+            </p>
+            <p className="mt-4 text-sm leading-7 text-[#a8b7af]">
+              After resigning, you can join another club from any server.
+            </p>
+            <div className="mt-5 border border-[#ff6a5f]/20 bg-[#ff6a5f]/[0.05] p-4">
+              <label className="label" htmlFor="resign-confirm">Type <span className="text-[#ffb0aa]">RESIGN</span> to confirm</label>
+              <input
+                id="resign-confirm"
+                className="input-field"
+                value={resignText}
+                onChange={(e) => setResignText(e.target.value)}
+                placeholder="RESIGN"
+                autoComplete="off"
+              />
+            </div>
+            {notice && <p className="mt-4 text-sm text-[#ffb0aa]">{notice}</p>}
+            <div className="mt-6 flex flex-wrap gap-3">
+              <button
+                className="btn-danger px-5 py-3 text-[13px]"
+                onClick={handleResign}
+                disabled={resigning || resignText !== "RESIGN"}
+              >
+                {resigning ? "Resigning..." : "Confirm resignation"}
+              </button>
+              <button className="btn-secondary px-5 py-3 text-[13px]" onClick={() => setShowResign(false)} disabled={resigning}>
+                Cancel
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </main>
+  );
+}
+
+function StatCard({ label, value, sub, accent }: { label: string; value: string; sub: string; accent?: boolean }) {
+  return (
+    <div className="panel p-5">
+      <p className="font-display text-[10px] tracking-[0.22em] text-[#8fa39a] uppercase">{label}</p>
+      <p className={`font-display mt-2 text-3xl font-800 uppercase ${accent ? "text-[#b8ff3c]" : "text-[#f2f7f4]"}`}>{value}</p>
+      <p className="mt-2 text-sm text-[#93a39a]">{sub}</p>
+    </div>
+  );
+}
