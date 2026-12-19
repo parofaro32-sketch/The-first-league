@@ -1,16 +1,13 @@
 import NextAuth from "next-auth";
 import DiscordProvider from "next-auth/providers/discord";
 
-const Discord = DiscordProvider({
-  clientId: process.env.DISCORD_CLIENT_ID as string,
-  clientSecret: process.env.DISCORD_CLIENT_SECRET as string,
-  // Callback URL must match the one in Discord portal:
-  // http://localhost:3000/api/auth/callback/discord
-});
+const clientId = process.env.DISCORD_CLIENT_ID;
+const clientSecret = process.env.DISCORD_CLIENT_SECRET;
 
-const authOptions = {
-  providers: [Discord],
-};
+// Build providers array conditionally
+const providers = clientId && clientSecret
+  ? [DiscordProvider({ clientId, clientSecret })]
+  : [];
 
-export const GET = NextAuth(authOptions).handler;
-export const POST = NextAuth(authOptions).handler;
+export const GET = NextAuth({ providers }).handler;
+export const POST = NextAuth({ providers }).handler;
