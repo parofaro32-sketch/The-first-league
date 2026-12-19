@@ -1,75 +1,71 @@
-import crypto from "crypto";
-import { cookies } from "next/headers";
+import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { isSupabaseConfigured } from "@/lib/supabase/env";
 import { db } from "./db";
 
-export const SESSION_COOKIE = "fm_session";
-const SESSION_TTL_DAYS = 30;
-
-export function hashToken(token: string): string {
-  return crypto.createHash("sha256").update(token).digest("hex");
+export function displayName(user: { managerName?: string | null; username?: string | null; email?: string | null }): string {
+  return (
+    user.managerName?.trim() ||
+    user.username?.trim() ||
+    (user.email ? user.email.split("@")[0] : "") ||
+    "Manager"
+  );
 }
 
-export function generateToken(): string {
-  return crypto.randomBytes(32).toString("hex");
-}
-
-export async function createSession(userId: string) {
-  const rawToken = generateToken();
-  const tokenHash = hashToken(rawToken);
-  const expiresAt = new Date(Date.now() + SESSION_TTL_DAYS * 24 * 60 * 60 * 1000);
-
-  await db.session.create({
-    data: {
-      token: tokenHash,
-      userId,
-      expiresAt,
-    },
-  });
-
-  const cookieStore = await cookies();
-  cookieStore.set(SESSION_COOKIE, rawToken, {
-    httpOnly: true,
-    sameSite: "lax",
-    secure: process.env.NODE_ENV === "production",
-    path: "/",
-    expires: expiresAt,
-  });
-
-  return { expiresAt };
+export async function getSupabaseAuthUser() {
+  if (!isSupabaseConfigured()) return null;
+  const supabase = await createSupabaseServerClient();
+  const { data, error } = await supabase.auth.getUser();
+  if (error || !data.user) return null;
+  return data.user;
 }
 
 export async function getCurrentUser() {
-  const cookieStore = await cookies();
-  const rawToken = cookieStore.get(SESSION_COOKIE)?.value;
-  if (!rawToken) return null;
+  const authUser = await getSupabaseAuthUser();
+  if (!authUser) return null;
 
-  const tokenHash = hashToken(rawToken);
-  const session = await db.session.findUnique({
-    where: { token: tokenHash },
+  // 1) Find by Supabase auth ID (primary)
+  let user = await db.user.findUnique({
+    where: { supabaseAuthId: authUser.id },
     include: {
-      user: {
-        include: {
-          ownership: {
-            include: {
-              club: {
-                include: {
-                  server: true,
-                },
-              },
-            },
-          },
-        },
+      ownership: {
+        include: { club: { include: { server: true } } },
       },
     },
   });
 
-  if (!session) return null;
-  if (session.expiresAt.getTime() < Date.now()) {
-    await db.session.delete({ where: { id: session.id } }).catch(() => {});
-    return null;
+  if (user) return user;
+
+  // 2) Safe fallback: link by verified email only if that email is already on the account.
+  // (Do not guess ownership; this only links when the email was previously stored.)
+  const email = authUser.email?.toLowerCase().trim();
+  if (email) {
+    const byEmail = await db.user.findUnique({
+      where: { email },
+      include: {
+        ownership: {
+          include: { club: { include: { server: true } } },
+        },
+      },
+    });
+
+    if (byEmail && !byEmail.supabaseAuthId) {
+      user = await db.user.update({
+        where: { id: byEmail.id },
+        data: {
+          supabaseAuthId: authUser.id,
+          email,
+        },
+        include: {
+          ownership: {
+            include: { club: { include: { server: true } } },
+          },
+        },
+      });
+      return user;
+    }
   }
 
-  return session.user;
+  return null;
 }
 
 export async function requireUser() {
@@ -79,17 +75,7 @@ export async function requireUser() {
 }
 
 export async function clearSession() {
-  const cookieStore = await cookies();
-  const rawToken = cookieStore.get(SESSION_COOKIE)?.value;
-  if (rawToken) {
-    const tokenHash = hashToken(rawToken);
-    await db.session.deleteMany({ where: { token: tokenHash } }).catch(() => {});
-  }
-  cookieStore.set(SESSION_COOKIE, "", {
-    httpOnly: true,
-    sameSite: "lax",
-    secure: process.env.NODE_ENV === "production",
-    path: "/",
-    expires: new Date(0),
-  });
+  if (!isSupabaseConfigured()) return;
+  const supabase = await createSupabaseServerClient();
+  await supabase.auth.signOut();
 }

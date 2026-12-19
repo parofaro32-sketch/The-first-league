@@ -34,7 +34,7 @@ type Slot = {
 };
 
 type DashboardData = {
-  user: { id: string; username: string };
+  user: { id: string; username: string | null; managerName?: string | null };
   club: {
     id: string;
     name: string;
@@ -167,29 +167,29 @@ export default function DashboardPage() {
       <div className="border-b border-white/10 bg-[#0b1110]/90 backdrop-blur-sm">
         <div className="mx-auto flex max-w-[1600px] items-center justify-between gap-4 px-5 py-4 md:px-8">
           <div className="flex items-center gap-4">
-            <button onClick={() => router.push("/menu")} className="font-display text-[12px] font-semibold tracking-[0.16em] text-[#8fa39a] uppercase hover:text-white">
-              ← Menu
+            <button onClick={() => router.push("/menu")} className="flex items-center gap-3">
+              <div className="flex h-9 w-9 items-center justify-center border border-[#b8ff3c]/35 bg-[#b8ff3c]/10">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                  <path d="M12 2L20 6V12C20 17 16.5 20.5 12 22C7.5 20.5 4 17 4 12V6L12 2Z" stroke="#B8FF3C" strokeWidth="1.4" />
+                  <path d="M8.2 9.2L12 7L15.8 9.2L14.4 13.2H9.6L8.2 9.2Z" stroke="#B8FF3C" strokeWidth="1.1" />
+                </svg>
+              </div>
+              <span className="font-display hidden text-sm font-800 tracking-[0.06em] text-[#f2f7f4] uppercase sm:block">Pitch Dominion</span>
             </button>
-            <div className="hidden h-5 w-px bg-white/10 sm:block" />
-            <div className="hidden items-center gap-3 sm:flex">
-              <ClubBadge
-                abbreviation={club.abbreviation}
-                primaryColor={club.primaryColor}
-                secondaryColor={club.secondaryColor}
-                accentColor={club.accentColor}
-                shape={club.badgeShape}
-                size="sm"
-              />
-              <span className="font-display text-sm font-700 uppercase tracking-[0.06em] text-[#eef5f1]">{club.name}</span>
-            </div>
+            <div className="hidden h-5 w-px bg-white/10 md:block" />
+            <nav className="hidden items-center gap-1 md:flex">
+              <button onClick={() => router.push("/menu")} className="px-3 py-2 font-display text-[11px] font-700 tracking-[0.12em] text-[#9aaaa1] uppercase hover:text-white">Home</button>
+              <button onClick={() => router.push("/dashboard")} className="px-3 py-2 font-display text-[11px] font-700 tracking-[0.12em] text-[#b8ff3c] uppercase">My Club</button>
+              <button onClick={() => router.push("/dashboard/lineup")} className="px-3 py-2 font-display text-[11px] font-700 tracking-[0.12em] text-[#9aaaa1] uppercase hover:text-white">Edit Lineup</button>
+            </nav>
           </div>
           <div className="flex items-center gap-3">
             <div className="text-right">
-              <p className="font-display text-sm font-700 uppercase tracking-[0.06em] text-[#f2f7f4]">{user.username}</p>
+              <p className="font-display text-sm font-700 uppercase tracking-[0.06em] text-[#f2f7f4]">{user.managerName || user.username || "Manager"}</p>
               <p className="text-[10px] tracking-[0.12em] text-[#82938a] uppercase">Manager</p>
             </div>
             <div className="flex h-9 w-9 items-center justify-center border border-white/15 bg-white/5 font-display text-xs font-700 text-[#b8ff3c]">
-              {user.username.slice(0, 2).toUpperCase()}
+              {(user.managerName || user.username || "M").slice(0, 2).toUpperCase()}
             </div>
           </div>
         </div>
@@ -219,7 +219,7 @@ export default function DashboardPage() {
                 {club.name}
               </h1>
               <p className="mt-3 text-sm text-[#98a8a0]">
-                Manager: <span className="text-[#eef5f1]">{user.username}</span>
+                Manager: <span className="text-[#eef5f1]">{user.managerName || user.username || "Manager"}</span>
                 <span className="mx-2 text-[#56645d]">·</span>
                 Est. {club.foundedYear}
               </p>

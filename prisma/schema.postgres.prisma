@@ -8,13 +8,16 @@ datasource db {
 }
 
 model User {
-  id           String         @id @default(cuid())
-  username     String         @unique
-  passwordHash String
-  createdAt    DateTime       @default(now())
-  updatedAt    DateTime       @updatedAt
-  sessions     Session[]
-  ownership    ClubOwnership?
+  id             String         @id @default(cuid())
+  email          String?        @unique
+  supabaseAuthId String?        @unique
+  managerName    String?
+  username       String?        @unique
+  passwordHash   String?
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+  sessions       Session[]
+  ownership      ClubOwnership?
 }
 
 model Session {

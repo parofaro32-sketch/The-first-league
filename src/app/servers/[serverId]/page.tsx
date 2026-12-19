@@ -183,7 +183,6 @@ export default function ServerClubsPage() {
             </div>
             <div className="flex gap-2">
               <button className="btn-primary px-4 py-2 text-[12px]" onClick={() => router.push(`/login?next=${encodeURIComponent(`/servers/${serverId}`)}`)}>Sign in</button>
-              <button className="btn-secondary px-4 py-2 text-[12px]" onClick={() => router.push(`/register?next=${encodeURIComponent(`/servers/${serverId}`)}`)}>Create account</button>
             </div>
           </div>
         )}

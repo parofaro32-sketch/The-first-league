@@ -21,7 +21,7 @@ export async function GET(
             include: {
               ownership: {
                 include: {
-                  user: { select: { username: true } },
+                  user: { select: { username: true, managerName: true, email: true } },
                 },
               },
               _count: { select: { players: true } },
@@ -60,13 +60,14 @@ export async function GET(
         sortOrder: c.sortOrder,
         playerCount: c._count.players,
         isTaken: !!c.ownership,
-        managerName: c.ownership?.user.username ?? null,
+        managerName: c.ownership?.user.managerName || c.ownership?.user.username || (c.ownership?.user.email ? c.ownership.user.email.split('@')[0] : null) || null,
         isOwnedByYou: user?.ownership?.clubId === c.id,
       })),
       currentUser: user
         ? {
             id: user.id,
             username: user.username,
+            managerName: user.managerName || user.username || user.email?.split('@')[0] || 'Manager',
             ownedClubId: user.ownership?.clubId ?? null,
             ownedClubName: user.ownership?.club.name ?? null,
           }

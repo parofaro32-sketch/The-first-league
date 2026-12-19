@@ -1,19 +1,35 @@
 import { NextResponse } from "next/server";
-import { getCurrentUser } from "@/lib/session";
+import { getCurrentUser, getSupabaseAuthUser, displayName } from "@/lib/session";
 import { logger } from "@/lib/logger";
 import { ensureBootstrapped } from "@/lib/bootstrap";
+import { isSupabaseConfigured } from "@/lib/supabase/env";
 
 export async function GET() {
   try {
     await ensureBootstrapped();
+
+    const configured = isSupabaseConfigured();
+    const authUser = await getSupabaseAuthUser();
+    if (!authUser) {
+      return NextResponse.json({ user: null, configured });
+    }
+
     const user = await getCurrentUser();
     if (!user) {
-      return NextResponse.json({ user: null });
+      return NextResponse.json({
+        user: null,
+        configured,
+        authenticated: true,
+        needsProfile: true,
+        email: authUser.email ?? null,
+      });
     }
 
     return NextResponse.json({
       user: {
         id: user.id,
+        email: user.email,
+        managerName: displayName(user),
         username: user.username,
         createdAt: user.createdAt,
         club: user.ownership
@@ -30,9 +46,12 @@ export async function GET() {
             }
           : null,
       },
+      configured,
+      authenticated: true,
+      needsProfile: false,
     });
   } catch (error) {
     logger.error("Auth me error:", error);
-    return NextResponse.json({ user: null });
+    return NextResponse.json({ user: null, configured: isSupabaseConfigured() });
   }
 }

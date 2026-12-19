@@ -68,7 +68,7 @@ export async function GET() {
     }));
 
     return NextResponse.json({
-      user: { id: user.id, username: user.username },
+      user: { id: user.id, username: user.username, managerName: user.managerName || user.username || user.email?.split('@')[0] || 'Manager' },
       club: {
         id: club.id,
         name: club.name,
