@@ -7,6 +7,7 @@ export default function LoginPage() {
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
   const [nextPath, setNextPath] = useState("");
+  const [checking, setChecking] = useState(true);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -14,12 +15,45 @@ export default function LoginPage() {
     const next = params.get("next") || "";
     if (err) setError(err === "discord_not_configured" ? "Discord sign-in is not configured on the server." : err);
     if (next.startsWith("/") && !next.startsWith("//")) setNextPath(next);
-  }, []);
+
+    let mounted = true;
+    (async () => {
+      try {
+        const res = await fetch("/api/auth/me", { cache: "no-store" });
+        const data = await res.json().catch(() => ({}));
+        if (!mounted) return;
+        if (data?.user?.club) {
+          router.replace(next && next.startsWith("/") && !next.startsWith("//") ? next : "/dashboard");
+          return;
+        }
+        if (data?.user) {
+          router.replace("/servers");
+          return;
+        }
+      } catch {
+        // ignore
+      } finally {
+        if (mounted) setChecking(false);
+      }
+    })();
+    return () => { mounted = false; };
+  }, [router]);
 
   function signInWithDiscord() {
     const url = new URL("/api/auth/discord", window.location.origin);
     if (nextPath) url.searchParams.set("next", nextPath);
     window.location.href = url.toString();
+  }
+
+  if (checking) {
+    return (
+      <main className="min-h-screen bg-[#070b09] text-[#eef5f1] flex items-center justify-center">
+        <div className="text-center">
+          <div className="mx-auto h-10 w-10 animate-spin rounded-full border-2 border-white/10 border-t-[#b8ff3c]" />
+          <p className="font-display mt-5 text-[12px] font-semibold tracking-[0.25em] text-[#8fa39a] uppercase">Checking session...</p>
+        </div>
+      </main>
+    );
   }
 
   return (

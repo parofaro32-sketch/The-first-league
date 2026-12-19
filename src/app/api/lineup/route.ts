@@ -46,6 +46,7 @@ export async function GET() {
     }
 
     const club = ownership.club;
+    const playerIds = new Set(club.players.map((p) => p.id));
     return NextResponse.json({
       user: { id: user.id, username: user.username, managerName: user.managerName || user.username || user.email?.split('@')[0] || 'Manager' },
       club: {
@@ -58,6 +59,7 @@ export async function GET() {
         badgeShape: club.badgeShape,
         serverId: club.server.id,
         serverName: club.server.name,
+        budget: club.budget,
       },
       players: club.players.map((p) => ({
         id: p.id,
@@ -81,14 +83,16 @@ export async function GET() {
         ? {
             formation: lineup.formation,
             updatedAt: lineup.updatedAt,
-            slots: lineup.slots.map((s) => ({
-              playerId: s.playerId,
-              slotType: s.slotType,
-              slotIndex: s.slotIndex,
-              position: s.position,
-              customX: s.customX,
-              customY: s.customY,
-            })),
+            slots: lineup.slots
+              .filter((s) => playerIds.has(s.playerId))
+              .map((s) => ({
+                playerId: s.playerId,
+                slotType: s.slotType,
+                slotIndex: s.slotIndex,
+                position: s.position,
+                customX: s.customX,
+                customY: s.customY,
+              })),
           }
         : null,
     });
@@ -142,10 +146,11 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Starting XI must cover all 11 formation slots." }, { status: 400 });
     }
 
-    // Validate bench: must be exactly remaining 14 players, indexes 0..13 unique.
+    // Validate bench: remaining squad players after starters.
+    // (Squad size may vary after transfers; bench = squadSize - 11.)
     const seenBenchSlots = new Set<number>();
     for (const b of benchInput) {
-      if (!Number.isInteger(b.slotIndex) || b.slotIndex < 0 || b.slotIndex > 13) {
+      if (!Number.isInteger(b.slotIndex) || b.slotIndex < 0) {
         return NextResponse.json({ error: "Invalid bench slot index." }, { status: 400 });
       }
       if (seenBenchSlots.has(b.slotIndex)) {
@@ -155,9 +160,6 @@ export async function POST(request: Request) {
         return NextResponse.json({ error: "Missing bench player." }, { status: 400 });
       }
       seenBenchSlots.add(b.slotIndex);
-    }
-    if (benchInput.length !== 14) {
-      return NextResponse.json({ error: "Bench must contain exactly 14 players." }, { status: 400 });
     }
 
     // No duplicate players across starters+bench.
@@ -174,8 +176,17 @@ export async function POST(request: Request) {
     if (!ownership) return NextResponse.json({ error: "NO_CLUB" }, { status: 404 });
 
     const clubPlayers = ownership.club.players;
-    if (clubPlayers.length !== 25) {
-      return NextResponse.json({ error: "Club squad is invalid." }, { status: 400 });
+    if (clubPlayers.length < 11) {
+      return NextResponse.json({ error: "Your squad does not have enough players to field a lineup." }, { status: 400 });
+    }
+    const expectedBenchCount = clubPlayers.length - 11;
+    if (benchInput.length !== expectedBenchCount) {
+      return NextResponse.json({ error: `Bench must contain exactly ${expectedBenchCount} players for your current squad size.` }, { status: 400 });
+    }
+    for (const b of benchInput) {
+      if (b.slotIndex >= expectedBenchCount) {
+        return NextResponse.json({ error: "Invalid bench slot index." }, { status: 400 });
+      }
     }
 
     const clubPlayerIds = new Set(clubPlayers.map((p) => p.id));
@@ -185,9 +196,9 @@ export async function POST(request: Request) {
       }
     }
 
-    // Ensure every squad player is included (11 + 14 = 25).
-    if (uniquePlayerIds.size !== 25) {
-      return NextResponse.json({ error: "Lineup must include every player in your 25-man squad." }, { status: 400 });
+    // Ensure every squad player is included.
+    if (uniquePlayerIds.size !== clubPlayers.length) {
+      return NextResponse.json({ error: "Lineup must include every player in your current squad." }, { status: 400 });
     }
     for (const p of clubPlayers) {
       if (!uniquePlayerIds.has(p.id)) {

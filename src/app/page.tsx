@@ -23,7 +23,7 @@ type BootState = {
 export default function BootPage() {
   const router = useRouter();
   const [state, setState] = useState<BootState>({
-    progress: 6,
+    progress: 8,
     tipIndex: 0,
     message: "Initializing match engine...",
     done: false,
@@ -42,38 +42,30 @@ export default function BootPage() {
   useEffect(() => {
     let cancelled = false;
 
-    const stages = [
-      { p: 18, msg: "Connecting to league servers..." },
-      { p: 36, msg: "Loading club databases..." },
-      { p: 54, msg: "Generating matchday environment..." },
-      { p: 72, msg: "Preparing squad records..." },
-      { p: 86, msg: "Finalizing manager session..." },
-    ];
-
-    let stageIdx = 0;
-    const stageTimer = setInterval(() => {
-      stageIdx = Math.min(stageIdx + 1, stages.length - 1);
-      const st = stages[stageIdx];
-      setState((s) => (s.done ? s : { ...s, progress: Math.max(s.progress, st.p), message: st.msg }));
-    }, 700);
-
     async function boot() {
-      const minDelay = new Promise((r) => setTimeout(r, 2600));
+      const minDelay = new Promise((r) => setTimeout(r, 1800));
       try {
-        const [bootstrapRes, meRes] = await Promise.all([
-          fetch("/api/bootstrap", { cache: "no-store" }),
-          fetch("/api/auth/me", { cache: "no-store" }),
-          minDelay,
-        ]);
+        setState((s) => (s.done ? s : { ...s, progress: 18, message: "Connecting to league servers..." }));
 
-        if (!bootstrapRes.ok) {
-          const data = await bootstrapRes.json().catch(() => ({}));
-          const base = data.error || "Failed to initialize game data.";
-          const detail = typeof data.detail === "string" && data.detail ? ` (${data.detail})` : "";
-          throw new Error(base + detail);
-        }
+        const bootstrapPromise = fetch("/api/bootstrap", { cache: "no-store" }).then(async (res) => {
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok) {
+            const base = data.error || "Failed to initialize game data.";
+            const detail = typeof data.detail === "string" && data.detail ? ` (${data.detail})` : "";
+            throw new Error(base + detail);
+          }
+          if (!cancelled) setState((s) => (s.done ? s : { ...s, progress: Math.max(s.progress, 62), message: "Loading club databases..." }));
+          return data;
+        });
 
-        const meData = await meRes.json().catch(() => ({ user: null }));
+        const mePromise = fetch("/api/auth/me", { cache: "no-store" }).then(async (res) => {
+          const data = await res.json().catch(() => ({ user: null }));
+          if (!cancelled) setState((s) => (s.done ? s : { ...s, progress: Math.max(s.progress, 84), message: "Restoring manager session..." }));
+          return data;
+        });
+
+        const [_, meData] = await Promise.all([bootstrapPromise, mePromise, minDelay]);
+
         if (cancelled) return;
 
         setState((s) => ({ ...s, progress: 100, message: "Welcome to Pitch Dominion.", done: true, error: null }));
@@ -81,25 +73,22 @@ export default function BootPage() {
         // Smooth handoff into the game.
         setTimeout(() => {
           if (cancelled) return;
-          if (meData?.user) {
-            router.replace("/menu");
+          if (meData?.user?.club) {
+            router.replace("/dashboard");
           } else {
             router.replace("/menu");
           }
-        }, 900);
+        }, 700);
       } catch (err) {
         if (cancelled) return;
         const message = err instanceof Error ? err.message : "Something went wrong while loading the game.";
         setState((s) => ({ ...s, error: message, message: "Initialization failed.", progress: s.progress }));
-      } finally {
-        clearInterval(stageTimer);
       }
     }
 
     boot();
     return () => {
       cancelled = true;
-      clearInterval(stageTimer);
     };
   }, [router]);
 

@@ -48,6 +48,7 @@ type DashboardData = {
     foundedYear: number;
     serverId: string;
     serverName: string;
+    budget: number;
   };
   players: Player[];
   lineup: {
@@ -56,6 +57,10 @@ type DashboardData = {
     slots: Slot[];
   } | null;
 };
+
+function formatEuro(amount: number): string {
+  return `€${Number(amount || 0).toLocaleString("en-US")}`;
+}
 
 export default function DashboardPage() {
   const router = useRouter();
@@ -66,12 +71,16 @@ export default function DashboardPage() {
   const [resignText, setResignText] = useState("");
   const [resigning, setResigning] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  const [unreadCount, setUnreadCount] = useState(0);
 
   useEffect(() => {
     let mounted = true;
     (async () => {
       try {
-        const res = await fetch("/api/dashboard", { cache: "no-store" });
+        const [res, notifRes] = await Promise.all([
+          fetch("/api/dashboard", { cache: "no-store" }),
+          fetch("/api/notifications?limit=1", { cache: "no-store" }).catch(() => null),
+        ]);
         const json = await res.json().catch(() => ({}));
         if (!res.ok) {
           if (res.status === 401) {
@@ -86,6 +95,10 @@ export default function DashboardPage() {
           throw new Error((json.error || "Failed to load dashboard.") + detail);
         }
         if (mounted) setData(json);
+        if (notifRes && notifRes.ok) {
+          const n = await notifRes.json().catch(() => ({}));
+          if (mounted) setUnreadCount(Number(n.unreadCount || 0));
+        }
       } catch (e) {
         if (mounted) setError(e instanceof Error ? e.message : "Failed to load dashboard.");
       } finally {
@@ -180,10 +193,19 @@ export default function DashboardPage() {
             <nav className="hidden items-center gap-1 md:flex">
               <button onClick={() => router.push("/menu")} className="px-3 py-2 font-display text-[11px] font-700 tracking-[0.12em] text-[#9aaaa1] uppercase hover:text-white">Home</button>
               <button onClick={() => router.push("/dashboard")} className="px-3 py-2 font-display text-[11px] font-700 tracking-[0.12em] text-[#b8ff3c] uppercase">My Club</button>
-              <button onClick={() => router.push("/dashboard/lineup")} className="px-3 py-2 font-display text-[11px] font-700 tracking-[0.12em] text-[#9aaaa1] uppercase hover:text-white">Edit Lineup</button>
+              <button onClick={() => router.push("/dashboard/lineup")} className="px-3 py-2 font-display text-[11px] font-700 tracking-[0.12em] text-[#9aaaa1] uppercase hover:text-white">Tactics</button>
+              <button onClick={() => router.push("/dashboard/transfers")} className="px-3 py-2 font-display text-[11px] font-700 tracking-[0.12em] text-[#9aaaa1] uppercase hover:text-white">Transfers</button>
+              <button onClick={() => router.push("/dashboard/notifications")} className="relative px-3 py-2 font-display text-[11px] font-700 tracking-[0.12em] text-[#9aaaa1] uppercase hover:text-white">
+                Notifications
+                {unreadCount > 0 && <span className="ml-2 inline-flex min-w-[18px] items-center justify-center rounded-full bg-[#b8ff3c] px-1.5 py-0.5 text-[9px] font-800 text-[#0a1208]">{unreadCount}</span>}
+              </button>
             </nav>
           </div>
           <div className="flex items-center gap-3">
+            <button onClick={() => router.push("/dashboard/notifications")} className="relative md:hidden flex h-9 w-9 items-center justify-center border border-white/10 bg-white/[0.03] text-[#d8e5dd]">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 4a4 4 0 0 0-4 4v2.5L6.5 13v1h11v-1L16 10.5V8a4 4 0 0 0-4-4Z" stroke="currentColor" strokeWidth="1.5"/><path d="M10 17a2 2 0 0 0 4 0" stroke="currentColor" strokeWidth="1.5"/></svg>
+              {unreadCount > 0 && <span className="absolute -top-1 -right-1 min-w-[16px] rounded-full bg-[#b8ff3c] px-1 text-[9px] font-800 text-[#0a1208]">{unreadCount}</span>}
+            </button>
             <div className="text-right">
               <p className="font-display text-sm font-700 uppercase tracking-[0.06em] text-[#f2f7f4]">{user.managerName || user.username || "Manager"}</p>
               <p className="text-[10px] tracking-[0.12em] text-[#82938a] uppercase">Manager</p>
@@ -232,11 +254,8 @@ export default function DashboardPage() {
             <button className="btn-primary px-5 py-3 text-[13px]" onClick={() => router.push("/dashboard/lineup")}>
               Edit lineup
             </button>
-            <button className="btn-secondary px-5 py-3 text-[13px]" onClick={() => {
-              const el = document.getElementById("squad-section");
-              el?.scrollIntoView({ behavior: "smooth" });
-            }}>
-              Squad overview
+            <button className="btn-secondary px-5 py-3 text-[13px]" onClick={() => router.push("/dashboard/transfers")}>
+              Transfer market
             </button>
             <button className="btn-danger px-5 py-3 text-[13px]" onClick={() => { setNotice(null); setResignText(""); setShowResign(true); }}>
               Resign
@@ -250,11 +269,12 @@ export default function DashboardPage() {
         {notice && (
           <div className="mb-5 border border-[#ff6a5f]/30 bg-[#ff6a5f]/8 px-4 py-3 text-sm text-[#ffb0aa]">{notice}</div>
         )}
-        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
           <StatCard label="Formation" value={formation.name} sub="Active tactical setup" />
           <StatCard label="Squad size" value={String(players.length)} sub="Registered players" />
           <StatCard label="Average OVR" value={avgOvr} sub={topPlayer ? `Top player: ${topPlayer.name} (${topPlayer.ovr})` : "Squad rating"} />
-          <StatCard label="Server" value={club.serverName} sub="League world" accent />
+          <StatCard label="Budget" value={formatEuro(club.budget)} sub="Transfer funds available" accent />
+          <StatCard label="Server" value={club.serverName} sub="League world" />
         </div>
 
         <div className="mt-6 grid gap-6 xl:grid-cols-[1.05fr_0.95fr]">
@@ -320,6 +340,9 @@ export default function DashboardPage() {
                 <h2 className="font-display mt-2 text-3xl font-800 uppercase text-[#f2f7f4]">Full roster</h2>
                 <p className="mt-1 text-sm text-[#93a39a]">{players.length} players · {bench.length} on bench</p>
               </div>
+              <button className="btn-secondary px-4 py-2 text-[12px]" onClick={() => router.push("/dashboard/transfers")}>
+                Open market
+              </button>
             </div>
 
             <div className="mt-4 overflow-auto">

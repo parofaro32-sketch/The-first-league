@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
-import { getCurrentUser } from "@/lib/session";
+import { getCurrentUser, displayName } from "@/lib/session";
 import { createDefaultLineup, ensureBootstrapped } from "@/lib/bootstrap";
 import { logger } from "@/lib/logger";
 
@@ -39,6 +39,7 @@ export async function GET() {
     }
 
     const club = ownership.club;
+    const playerIds = new Set(club.players.map((p) => p.id));
     const players = club.players.map((p) => ({
       id: p.id,
       firstName: p.firstName,
@@ -58,17 +59,20 @@ export async function GET() {
       goalkeeping: p.goalkeeping,
     }));
 
-    const slotPayload = (lineup?.slots ?? []).map((s) => ({
-      playerId: s.playerId,
-      slotType: s.slotType,
-      slotIndex: s.slotIndex,
-      position: s.position,
-      customX: s.customX,
-      customY: s.customY,
-    }));
+    // Only keep slots that reference players still owned by this club.
+    const slotPayload = (lineup?.slots ?? [])
+      .filter((s) => playerIds.has(s.playerId))
+      .map((s) => ({
+        playerId: s.playerId,
+        slotType: s.slotType,
+        slotIndex: s.slotIndex,
+        position: s.position,
+        customX: s.customX,
+        customY: s.customY,
+      }));
 
     return NextResponse.json({
-      user: { id: user.id, username: user.username, managerName: user.managerName || user.username || user.email?.split('@')[0] || 'Manager' },
+      user: { id: user.id, username: user.username, managerName: displayName(user) },
       club: {
         id: club.id,
         name: club.name,
@@ -82,6 +86,7 @@ export async function GET() {
         foundedYear: club.foundedYear,
         serverId: club.server.id,
         serverName: club.server.name,
+        budget: club.budget,
       },
       players,
       lineup: lineup

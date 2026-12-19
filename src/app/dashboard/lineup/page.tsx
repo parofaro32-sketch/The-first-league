@@ -151,8 +151,9 @@ export default function LineupEditorPage() {
       .sort((a, b) => a.slotIndex - b.slotIndex)
       .map((s) => s.playerId)
       .filter((id) => benchPlayers.includes(id));
+    const benchLimit = Math.max(0, allIds.length - 11);
     const remainingBench = benchPlayers.filter((id) => !savedBench.includes(id));
-    const finalBench = [...savedBench, ...remainingBench].slice(0, 14);
+    const finalBench = [...savedBench, ...remainingBench].slice(0, benchLimit);
     const benchSlots: BenchAssignment[] = finalBench.map((playerId, idx) => ({ slotIndex: idx, playerId }));
 
     // If somehow short, fill from anyone not used.
@@ -162,7 +163,7 @@ export default function LineupEditorPage() {
       if (starterSlots.some((s) => !s.playerId)) {
         const slot = starterSlots.find((s) => !s.playerId)!;
         slot.playerId = id;
-      } else if (benchSlots.length < 14) {
+      } else if (benchSlots.length < benchLimit) {
         benchSlots.push({ slotIndex: benchSlots.length, playerId: id });
       }
       used.add(id);
@@ -432,8 +433,9 @@ export default function LineupEditorPage() {
       if (ids.has(b.playerId)) { setNotice({ type: "error", text: "Duplicate player detected in lineup." }); return; }
       ids.add(b.playerId);
     }
-    if (ids.size !== 25) {
-      setNotice({ type: "error", text: "Lineup must include all 25 squad players." });
+    const expectedTotal = (payload?.players.length ?? 0);
+    if (ids.size !== expectedTotal) {
+      setNotice({ type: "error", text: `Lineup must include every player in your current squad (${expectedTotal}).` });
       return;
     }
 
@@ -602,7 +604,7 @@ export default function LineupEditorPage() {
             </div>
             <div className="panel px-4 py-3">
               <p className="font-display text-[10px] tracking-[0.16em] text-[#8fa39a] uppercase">Bench</p>
-              <p className="font-display mt-1 text-xl font-800 text-[#f2f7f4]">{bench.length}/14</p>
+              <p className="font-display mt-1 text-xl font-800 text-[#f2f7f4]">{bench.length}/{Math.max(0, (payload?.players.length ?? 0) - 11)}</p>
             </div>
             <div className="panel px-4 py-3">
               <p className="font-display text-[10px] tracking-[0.16em] text-[#8fa39a] uppercase">Status</p>

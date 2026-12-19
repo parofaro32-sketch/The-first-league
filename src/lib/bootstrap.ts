@@ -26,7 +26,16 @@ async function ensureSqliteSchema(): Promise<void> {
       logger.info("bootstrap.ensureSqliteSchema: checking sqlite schema", { url });
       const statements = getSqliteInitStatements();
       for (const statement of statements) {
-        await db.$executeRawUnsafe(statement);
+        try {
+          await db.$executeRawUnsafe(statement);
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : String(err);
+          // Ignore duplicate-column errors from additive ALTER TABLE migrations.
+          if (/duplicate column name|already exists/i.test(msg)) {
+            continue;
+          }
+          throw err;
+        }
       }
       logger.info("bootstrap.ensureSqliteSchema: sqlite schema ready", {
         statements: statements.length,
@@ -56,10 +65,50 @@ export async function ensureBootstrapped(): Promise<void> {
   return bootstrapPromise;
 }
 
+async function ensureClubBudgets(): Promise<void> {
+  // Assign starting budget only once per club. Never overwrite an existing balance
+  // or erase previous financial transactions.
+  const unassigned = await db.club.findMany({
+    where: { initialBudgetAssigned: false },
+    select: { id: true, name: true, budget: true },
+  });
+  if (unassigned.length === 0) return;
+
+  logger.info("bootstrap.ensureClubBudgets: assigning starting budgets", { count: unassigned.length });
+  for (const club of unassigned) {
+    const existingTx = await db.financialTransaction.findFirst({
+      where: { clubId: club.id, type: "STARTING_BUDGET" },
+      select: { id: true },
+    });
+    await db.$transaction(async (tx) => {
+      await tx.club.update({
+        where: { id: club.id },
+        data: {
+          budget: 100000000,
+          initialBudgetAssigned: true,
+        },
+      });
+      if (!existingTx) {
+        await tx.financialTransaction.create({
+          data: {
+            id: newId(),
+            clubId: club.id,
+            amount: 100000000,
+            balanceAfter: 100000000,
+            type: "STARTING_BUDGET",
+            description: "Initial club transfer budget",
+          },
+        });
+      }
+    });
+  }
+}
+
 async function doBootstrap(): Promise<void> {
   logger.info("bootstrap: start", { databaseUrl: getDatabaseUrl(), vercel: !!process.env.VERCEL });
 
   await ensureSqliteSchema();
+  await ensureClubBudgets();
 
   const existing = await db.server.count();
   if (existing >= 30) {
@@ -203,6 +252,7 @@ async function doBootstrap(): Promise<void> {
     }
   }
 
+  await ensureClubBudgets();
   logger.info("bootstrap: complete");
 }
 

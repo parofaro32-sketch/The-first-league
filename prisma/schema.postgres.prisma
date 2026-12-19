@@ -6,7 +6,6 @@ datasource db {
   provider = "postgresql"
   url      = env("DATABASE_URL")
 }
-
 model User {
   id             String         @id @default(cuid())
   email          String?        @unique
@@ -19,6 +18,9 @@ model User {
   updatedAt      DateTime       @updatedAt
   sessions       Session[]
   ownership      ClubOwnership?
+  notifications  Notification[]
+  buyOffers      TransferOffer[] @relation("BuyerManager")
+  sellOffers     TransferOffer[] @relation("SellerManager")
 }
 
 model Session {
@@ -34,32 +36,43 @@ model Session {
 }
 
 model Server {
-  id        String   @id @default(cuid())
-  name      String   @unique
-  slug      String   @unique
-  sortOrder Int
-  createdAt DateTime @default(now())
-  clubs     Club[]
+  id               String            @id @default(cuid())
+  name             String            @unique
+  slug             String            @unique
+  sortOrder        Int
+  createdAt        DateTime          @default(now())
+  clubs            Club[]
+  transferListings TransferListing[]
+  transferOffers   TransferOffer[]
+  transferHistory  TransferHistory[]
 }
 
 model Club {
-  id             String         @id @default(cuid())
-  serverId       String
-  server         Server         @relation(fields: [serverId], references: [id], onDelete: Cascade)
-  name           String
-  shortName      String
-  abbreviation   String
-  primaryColor   String
-  secondaryColor String
-  accentColor    String
-  badgeShape     String
-  city           String
-  foundedYear    Int
-  sortOrder      Int
-  createdAt      DateTime       @default(now())
-  ownership      ClubOwnership?
-  players        Player[]
-  lineup         Lineup?
+  id                    String                 @id @default(cuid())
+  serverId              String
+  server                Server                 @relation(fields: [serverId], references: [id], onDelete: Cascade)
+  name                  String
+  shortName             String
+  abbreviation          String
+  primaryColor          String
+  secondaryColor        String
+  accentColor           String
+  badgeShape            String
+  city                  String
+  foundedYear           Int
+  sortOrder             Int
+  budget                Int                    @default(100000000)
+  initialBudgetAssigned Boolean                @default(false)
+  createdAt             DateTime               @default(now())
+  ownership             ClubOwnership?
+  players               Player[]
+  lineup                Lineup?
+  transferListings      TransferListing[]      @relation("SellerClubListings")
+  buyOffers             TransferOffer[]        @relation("BuyerClubOffers")
+  sellOffers            TransferOffer[]        @relation("SellerClubOffers")
+  financialTransactions FinancialTransaction[]
+  transfersIn           TransferHistory[]      @relation("TransfersIn")
+  transfersOut          TransferHistory[]      @relation("TransfersOut")
 
   @@unique([serverId, name])
   @@index([serverId])
@@ -78,9 +91,9 @@ model ClubOwnership {
 }
 
 model Player {
-  id                String       @id @default(cuid())
+  id                String            @id @default(cuid())
   clubId            String
-  club              Club         @relation(fields: [clubId], references: [id], onDelete: Cascade)
+  club              Club              @relation(fields: [clubId], references: [id], onDelete: Cascade)
   firstName         String
   lastName          String
   age               Int
@@ -96,8 +109,11 @@ model Player {
   physical          Int
   goalkeeping       Int
   sortOrder         Int
-  createdAt         DateTime     @default(now())
+  createdAt         DateTime          @default(now())
   lineupSlots       LineupSlot[]
+  transferListings  TransferListing[]
+  transferOffers    TransferOffer[]
+  transferHistory   TransferHistory[]
 
   @@index([clubId])
 }
@@ -128,4 +144,128 @@ model LineupSlot {
   @@unique([lineupId, slotType, slotIndex])
   @@index([lineupId])
   @@index([playerId])
+}
+
+model TransferListing {
+  id           String          @id @default(cuid())
+  playerId     String
+  player       Player          @relation(fields: [playerId], references: [id], onDelete: Cascade)
+  sellerClubId String
+  sellerClub   Club            @relation("SellerClubListings", fields: [sellerClubId], references: [id], onDelete: Cascade)
+  serverId     String
+  server       Server          @relation(fields: [serverId], references: [id], onDelete: Cascade)
+  status       String          @default("LISTED") // LISTED, SOLD, CANCELLED
+  createdAt    DateTime        @default(now())
+  updatedAt    DateTime        @updatedAt
+  offers       TransferOffer[]
+
+  @@index([serverId, status])
+  @@index([sellerClubId, status])
+  @@index([playerId, status])
+}
+
+model TransferOffer {
+  id              String           @id @default(cuid())
+  listingId       String
+  listing         TransferListing  @relation(fields: [listingId], references: [id], onDelete: Cascade)
+  playerId        String
+  player          Player           @relation(fields: [playerId], references: [id], onDelete: Cascade)
+  serverId        String
+  server          Server           @relation(fields: [serverId], references: [id], onDelete: Cascade)
+  buyerClubId     String
+  buyerClub       Club             @relation("BuyerClubOffers", fields: [buyerClubId], references: [id], onDelete: Cascade)
+  sellerClubId    String
+  sellerClub      Club             @relation("SellerClubOffers", fields: [sellerClubId], references: [id], onDelete: Cascade)
+  buyerManagerId  String
+  buyerManager    User             @relation("BuyerManager", fields: [buyerManagerId], references: [id], onDelete: Cascade)
+  sellerManagerId String
+  sellerManager   User             @relation("SellerManager", fields: [sellerManagerId], references: [id], onDelete: Cascade)
+  fee             Int
+  status          String           @default("PENDING_SELLER")
+  // PENDING_SELLER, ACCEPTED_BY_SELLER, REJECTED_BY_SELLER, WITHDRAWN,
+  // AWAITING_PLAYER_CONTRACT, COMPLETED, PLAYER_REJECTED_CONTRACT, CANCELLED
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
+  contractOffers  ContractOffer[]
+  transferHistory TransferHistory?
+
+  @@index([listingId, status])
+  @@index([buyerClubId, status])
+  @@index([sellerClubId, status])
+  @@index([buyerManagerId])
+  @@index([sellerManagerId])
+  @@index([playerId, status])
+}
+
+model ContractOffer {
+  id               String        @id @default(cuid())
+  transferOfferId  String
+  transferOffer    TransferOffer @relation(fields: [transferOfferId], references: [id], onDelete: Cascade)
+  weeklyWage       Int
+  signingBonus     Int
+  guaranteedMatches Int
+  contractLength   Int
+  squadRole        String
+  status           String        @default("PENDING") // PENDING, ACCEPTED, REJECTED
+  evaluationScore  Int?
+  evaluationReason String?
+  createdAt        DateTime      @default(now())
+  updatedAt        DateTime      @updatedAt
+
+  @@index([transferOfferId, status])
+}
+
+model Notification {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  type      String
+  title     String
+  message   String
+  data      String?
+  read      Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  @@index([userId, createdAt])
+  @@index([userId, read])
+}
+
+model TransferHistory {
+  id              String        @id @default(cuid())
+  serverId        String
+  server          Server        @relation(fields: [serverId], references: [id], onDelete: Cascade)
+  playerId        String
+  player          Player        @relation(fields: [playerId], references: [id], onDelete: Cascade)
+  playerName      String
+  fromClubId      String
+  fromClub        Club          @relation("TransfersOut", fields: [fromClubId], references: [id], onDelete: Cascade)
+  fromClubName    String
+  toClubId        String
+  toClub          Club          @relation("TransfersIn", fields: [toClubId], references: [id], onDelete: Cascade)
+  toClubName      String
+  fee             Int
+  buyerManagerId  String
+  sellerManagerId String
+  offerId         String        @unique
+  offer           TransferOffer @relation(fields: [offerId], references: [id], onDelete: Cascade)
+  createdAt       DateTime      @default(now())
+
+  @@index([serverId, createdAt])
+  @@index([playerId])
+  @@index([fromClubId])
+  @@index([toClubId])
+}
+
+model FinancialTransaction {
+  id                String   @id @default(cuid())
+  clubId            String
+  club              Club     @relation(fields: [clubId], references: [id], onDelete: Cascade)
+  amount            Int
+  balanceAfter      Int
+  type              String   // STARTING_BUDGET, TRANSFER_IN, TRANSFER_OUT
+  description       String
+  relatedTransferId String?
+  createdAt         DateTime @default(now())
+
+  @@index([clubId, createdAt])
 }

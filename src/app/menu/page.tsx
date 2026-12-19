@@ -103,6 +103,17 @@ export default function MenuPage() {
     router.push("/dashboard#squad-section");
   }
 
+  function goTransfers() {
+    if (!user) { setMessage("Sign in to access the transfer market."); return; }
+    if (!user.club) { setMessage("Join a club first to access the transfer market."); router.push("/servers"); return; }
+    router.push("/dashboard/transfers");
+  }
+
+  function goNotifications() {
+    if (!user) { setMessage("Sign in to view notifications."); return; }
+    router.push("/dashboard/notifications");
+  }
+
   async function handleLogout() {
     setBusyLogout(true);
     setMessage(null);

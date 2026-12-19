@@ -35,11 +35,10 @@ export default function ServersPage() {
           const detail = serversData.detail ? ` (${serversData.detail})` : "";
           throw new Error((serversData.error || "Failed to load servers.") + detail);
         }
-        if (mounted) {
-          setServers(serversData.servers || []);
-          if (meData.user?.club) {
-            setUserClub({ name: meData.user.club.name, serverName: meData.user.club.serverName });
-          }
+        if (!mounted) return;
+        setServers(serversData.servers || []);
+        if (meData.user?.club) {
+          setUserClub({ name: meData.user.club.name, serverName: meData.user.club.serverName });
         }
       } catch (e) {
         if (mounted) setError(e instanceof Error ? e.message : "Failed to load servers.");
