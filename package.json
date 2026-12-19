@@ -4,7 +4,7 @@
   "private": true,
   "scripts": {
     "dev": "next dev",
-    "build": "node scripts/use-schema.mjs && prisma generate && node scripts/db-push-if-postgres.mjs && next build",
+    "build": "node scripts/use-schema.mjs && npx prisma generate && node scripts/db-push-if-postgres.mjs && next build",
     "start": "next start",
     "lint": "next lint",
     "db:generate": "prisma generate",
@@ -34,5 +34,8 @@
     "tailwindcss": "^4.1.7",
     "tsx": "^4.19.4",
     "typescript": "^5.8.3"
+  },
+  "engines": {
+    "node": ">=20"
   }
 }
