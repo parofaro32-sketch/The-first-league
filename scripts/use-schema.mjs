@@ -16,4 +16,6 @@ if (!fs.existsSync(source)) {
 }
 
 fs.copyFileSync(source, target);
-console.log(`[schema] Using ${isPostgres ? 'PostgreSQL' : 'SQLite'} schema (${source} -> ${target})`);
+const kind = isPostgres ? 'PostgreSQL' : 'SQLite';
+const preview = url ? `${url.slice(0, 12)}...` : '(empty)';
+console.log(`[schema] Using ${kind} schema (${source} -> ${target}), DATABASE_URL=${preview}`);
