@@ -5,19 +5,22 @@ import { useRouter } from "next/navigation";
 
 export default function LoginPage() {
   const router = useRouter();
+  const [error, setError] = useState<string | null>(null);
+  const [nextPath, setNextPath] = useState("");
 
-  // Check URL for discord login state
   useEffect(() => {
-    // Try to get params from URL
-    const urlParams = new URLSearchParams(window.location.search);
-    const discordLogin = urlParams.get("discord_login");
-    const discordId = urlParams.get("discord_id");
-    const session = urlParams.get("session");
+    const params = new URLSearchParams(window.location.search);
+    const err = params.get("error");
+    const next = params.get("next") || "";
+    if (err) setError(err === "discord_not_configured" ? "Discord sign-in is not configured on the server." : err);
+    if (next.startsWith("/") && !next.startsWith("//")) setNextPath(next);
+  }, []);
 
-    if (discordLogin === "1" && discordId) {
-      router.push("/dashboard");
-    }
-  }, [router]);
+  function signInWithDiscord() {
+    const url = new URL("/api/auth/discord", window.location.origin);
+    if (nextPath) url.searchParams.set("next", nextPath);
+    window.location.href = url.toString();
+  }
 
   return (
     <main className="min-h-screen bg-[#070b09] text-[#eef5f1]">
@@ -44,51 +47,43 @@ export default function LoginPage() {
         <div className="grid flex-1 gap-8 py-8 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,0.9fr)] lg:items-end lg:py-10">
           <div className="flex flex-col justify-center">
             <p className="font-display mb-3 text-[13px] font-semibold tracking-[0.35em] text-[#b8ff3c] uppercase">
-              Connect your Discord account
+              Manager Access
             </p>
             <h1 className="font-display max-w-4xl text-5xl leading-[0.9] font-800 tracking-[0.02em] uppercase sm:text-7xl md:text-[5.5rem]">
-              Manage your football legacy
+              <span className="text-[#f2f7f4]">Sign in with</span>
+              <br />
+              <span className="text-[#b8ff3c]">Discord</span>
             </h1>
             <p className="mt-5 max-w-xl text-[15px] leading-7 text-[#98a8a0]">
-              Sign in with Discord to claim your club, build your squad, and set your tactics.
+              One click to sign in or create your manager account. No password, no email code. After sign-in you can pick your club and start managing.
             </p>
 
+            {error && (
+              <div className="mt-6 max-w-xl border border-[#ff6a5f]/30 bg-[#ff6a5f]/8 px-4 py-3 text-sm text-[#ffb0aa]">
+                {error}
+              </div>
+            )}
+
             <div className="mt-8 flex flex-wrap items-center gap-4">
-              <button className="btn-primary px-7 py-4 text-[15px]" onClick={() => {
-                const redirectUri = "http://localhost:3000/api/auth/callback/discord";
-                const scopes = "identify";
-                const clientId = process.env.DISCORD_CLIENT_ID;
-                const authUrl = `https://discord.com/api/oauth2/authorize?client_id=${clientId}&redirect_uri=${encodeURIComponent(redirectUri)}&response_type=code&scope=${scopes}`;
-                window.location.href = authUrl;
-              }}>
-                Sign in with Discord
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true" className="ml-1">
-                  <path d="M5 12H19M19 12L13 6M19 12L13 18" stroke="currentColor" strokeWidth="1.8" />
+              <button className="btn-primary px-7 py-4 text-[15px]" onClick={signInWithDiscord}>
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" className="mr-1">
+                  <path d="M20.317 4.37a19.791 19.791 0 0 0-4.885-1.515.074.074 0 0 0-.079.037c-.21.375-.444.864-.608 1.25a18.27 18.27 0 0 0-5.487 0 12.64 12.64 0 0 0-.617-1.25.077.077 0 0 0-.079-.037A19.736 19.736 0 0 0 3.677 4.37a.07.07 0 0 0-.032.027C.533 9.046-.32 13.58.099 18.057a.082.082 0 0 0 .031.057 19.9 19.9 0 0 0 5.993 3.03.078.078 0 0 0 .084-.028c.462-.63.874-1.295 1.226-1.994a.076.076 0 0 0-.041-.106 13.107 13.107 0 0 1-1.872-.892.077.077 0 0 1-.008-.128 10.2 10.2 0 0 0 .372-.292.074.074 0 0 1 .077-.01c3.928 1.793 8.18 1.793 12.062 0a.074.074 0 0 1 .078.01c.12.098.246.198.373.292a.077.077 0 0 1-.006.127 12.299 12.299 0 0 1-1.873.892.077.077 0 0 0-.041.107c.36.698.772 1.362 1.225 1.993a.076.076 0 0 0 .084.028 19.839 19.839 0 0 0 6.002-3.03.077.077 0 0 0 .032-.054c.5-5.177-.838-9.674-3.549-13.66a.061.061 0 0 0-.031-.03zM8.02 15.33c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.956-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.42 0 1.333-.956 2.418-2.157 2.418zm7.975 0c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.955-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.42 0 1.333-.946 2.418-2.157 2.418z"/>
                 </svg>
+                Continue with Discord
+              </button>
+              <button className="btn-secondary px-6 py-4 text-[14px]" onClick={() => router.push("/menu")}>
+                Back to menu
               </button>
             </div>
 
-            <div className="mt-10">
-              <p className="font-display mb-4 text-[11px] tracking-[0.24em] text-[#8fa39a] uppercase">Quick access</p>
-              <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-                <a href="/dashboard" className="panel group flex items-start gap-4 p-4 text-left transition-all hover:-translate-y-0.5 hover:border-[#b8ff3c]/25 hover:bg-[#15201b]">
-                  <div className="flex h-10 w-10 flex-none items-center justify-center border border-white/10 bg-white/[0.03] text-[#b8ff3c] group-hover:border-[#b8ff3c]/25">
-                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M8 8a3 3 0 1 0 0-6 3 3 0 0 0 0 6ZM16 8a3 3 0 1 0 0-6 3 3 0 0 0 0 6ZM3 20c0-2.8 2.2-5 5-5s5 2.2 5 5" stroke="currentColor" strokeWidth="1.5"/></svg>
-                  </div>
-                  <div className="min-w-0">
-                    <p className="font-display text-base font-800 uppercase tracking-[0.03em] text-[#f2f7f4]">Dashboard</p>
-                    <p className="mt-1 text-[12px] leading-7 text-[#8fa39a]">Squad overview and club control</p>
-                  </div>
-                </a>
-                <a href="/servers" className="panel group flex items-start gap-4 p-4 text-left transition-all hover:-translate-y-0.5 hover:border-[#b8ff3c]/25 hover:bg-[#15201b]">
-                  <div className="flex h-10 w-10 flex-none items-center justify-center border border-white/10 bg-white/[0.03] text-[#b8ff3c] group-hover:border-[#b8ff3c]/25">
-                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 3 20 7v5c0 5-3.5 8.5-8 10-4.5-1.5-8-5-8-10V7l8-4Z" stroke="currentColor" strokeWidth="1.5"/></svg>
-                  </div>
-                  <div className="min-w-0">
-                    <p className="font-display text-base font-800 uppercase tracking-[0.03em] text-[#f2f7f4]">Servers</p>
-                    <p className="mt-1 text-[12px] leading-7 text-[#8fa39a]">Choose a server and claim your club</p>
-                  </div>
-                </a>
+            <div className="mt-10 grid max-w-xl gap-3 sm:grid-cols-2">
+              <div className="panel p-4">
+                <p className="font-display text-[10px] tracking-[0.2em] text-[#8fa39a] uppercase">New manager</p>
+                <p className="mt-2 text-sm leading-6 text-[#cddad3]">First time here? Discord sign-in creates your manager account automatically.</p>
+              </div>
+              <div className="panel p-4">
+                <p className="font-display text-[10px] tracking-[0.2em] text-[#8fa39a] uppercase">Returning manager</p>
+                <p className="mt-2 text-sm leading-6 text-[#cddad3]">Use the same Discord account and your club/lineup will be restored.</p>
               </div>
             </div>
           </div>
@@ -96,26 +91,37 @@ export default function LoginPage() {
           <div className="flex flex-col gap-4">
             <div className="panel-strong relative overflow-hidden p-6 md:p-7">
               <div className="absolute top-0 right-0 h-40 w-40 translate-x-10 -translate-y-10 rounded-full bg-[#b8ff3c]/6 blur-2xl" />
-              <div className="flex items-start justify-between gap-4">
-                <p className="font-display text-[11px] font-semibold tracking-[0.28em] text-[#9ab09d] uppercase">Current club</p>
-                <p className="font-display text-lg font-800 uppercase tracking-[0.02em] text-[#f2f7f4]">No club signed in</p>
+              <p className="font-display text-[11px] font-semibold tracking-[0.28em] text-[#9ab09d] uppercase">How it works</p>
+              <div className="mt-5 space-y-4">
+                <div className="flex items-start gap-4">
+                  <span className="flex h-8 w-8 flex-none items-center justify-center border border-[#b8ff3c]/30 bg-[#b8ff3c]/10 font-display text-sm font-800 text-[#b8ff3c]">1</span>
+                  <div>
+                    <p className="font-display text-base font-700 uppercase text-[#f2f7f4]">Connect Discord</p>
+                    <p className="mt-1 text-sm leading-6 text-[#93a39a]">Authorize Pitch Dominion with your Discord account.</p>
+                  </div>
+                </div>
+                <div className="flex items-start gap-4">
+                  <span className="flex h-8 w-8 flex-none items-center justify-center border border-[#b8ff3c]/30 bg-[#b8ff3c]/10 font-display text-sm font-800 text-[#b8ff3c]">2</span>
+                  <div>
+                    <p className="font-display text-base font-700 uppercase text-[#f2f7f4]">Pick your club</p>
+                    <p className="mt-1 text-sm leading-6 text-[#93a39a]">Choose a server and claim an available club.</p>
+                  </div>
+                </div>
+                <div className="flex items-start gap-4">
+                  <span className="flex h-8 w-8 flex-none items-center justify-center border border-[#b8ff3c]/30 bg-[#b8ff3c]/10 font-display text-sm font-800 text-[#b8ff3c]">3</span>
+                  <div>
+                    <p className="font-display text-base font-700 uppercase text-[#f2f7f4]">Manage your team</p>
+                    <p className="mt-1 text-sm leading-6 text-[#93a39a]">Set tactics, edit your lineup, and build your legacy.</p>
+                  </div>
+                </div>
               </div>
-
-              <p className="mt-6 text-sm leading-6 text-[#93a39a]">
-                Connect your Discord account to claim a club and begin your manager career.
-              </p>
             </div>
 
             <div className="panel p-6">
-              <p className="font-display text-[11px] tracking-[0.22em] text-[#8fa39a] uppercase">Authentication</p>
-              <div className="mt-4 space-y-4">
-                <div className="border border-white/10 bg-black/20 p-4">
-                  <p className="font-display text-[10px] tracking-[0.2em] text-[#8fa39a] uppercase">Method</p>
-                  <p className="mt-2 text-sm text-[#cddad3]">
-                    Discord OAuth - no email, no password required
-                  </p>
-                </div>
-              </div>
+              <p className="font-display text-[11px] tracking-[0.22em] text-[#8fa39a] uppercase">Secure & simple</p>
+              <p className="mt-3 text-sm leading-6 text-[#93a39a]">
+                No passwords to remember. Your manager account is linked to your Discord identity, and your club progress is saved automatically.
+              </p>
             </div>
           </div>
         </div>

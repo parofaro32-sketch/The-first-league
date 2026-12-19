@@ -247,7 +247,7 @@ export default function MenuPage() {
               </button>
               {!user && (
                 <button className="btn-secondary px-6 py-4 text-[14px]" onClick={() => router.push("/login")}>
-                  Sign in with email
+                  Sign in with Discord
                 </button>
               )}
               {user && !club && (
@@ -426,7 +426,7 @@ export default function MenuPage() {
             </div>
           ) : (
             <div>
-              <p className="text-sm leading-7 text-[#a8b7af]">You are not signed in. Sign in with your email to create or continue your manager career.</p>
+              <p className="text-sm leading-7 text-[#a8b7af]">You are not signed in. Sign in with Discord to create or continue your manager career.</p>
               <div className="mt-5 flex flex-wrap gap-3">
                 <button className="btn-primary px-5 py-3 text-[13px]" onClick={() => router.push("/login")}>Sign in</button>
                 <button className="btn-secondary px-5 py-3 text-[13px]" onClick={() => setPanel("none")}>Close</button>
