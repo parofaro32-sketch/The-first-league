@@ -4,9 +4,15 @@ import { ensureBootstrapped } from "@/lib/bootstrap";
 import { createSession } from "@/lib/session";
 import { logger } from "@/lib/logger";
 
+function getOrigin(request: NextRequest): string {
+  const proto = (request.headers.get("x-forwarded-proto") || request.nextUrl.protocol.replace(":", "") || "https").split(",")[0].trim();
+  const host = (request.headers.get("x-forwarded-host") || request.headers.get("host") || request.nextUrl.host).split(",")[0].trim();
+  if (host) return `${proto}://${host}`;
+  return request.nextUrl.origin;
+}
+
 function safeNext(value: string | null): string {
   const nextRaw = value || "";
-  // state may be encoded
   let decoded = nextRaw;
   try { decoded = decodeURIComponent(nextRaw); } catch { /* ignore */ }
   return decoded.startsWith("/") && !decoded.startsWith("//") ? decoded : "";
@@ -14,7 +20,7 @@ function safeNext(value: string | null): string {
 
 export async function GET(request: NextRequest) {
   const url = new URL(request.url);
-  const origin = url.origin;
+  const origin = getOrigin(request);
   const code = url.searchParams.get("code");
   const error = url.searchParams.get("error");
   const state = url.searchParams.get("state");
@@ -38,8 +44,8 @@ export async function GET(request: NextRequest) {
     return redirectLoginError("Discord is not configured on the server.");
   }
 
-  // Use the actual callback URL as redirect_uri (must match what was sent to authorize)
-  const redirectUri = `${origin}${url.pathname}`;
+  // Must match the redirect_uri used in the authorize request exactly.
+  const redirectUri = `${origin}/api/auth/callback/discord`;
 
   try {
     await ensureBootstrapped();
@@ -97,9 +103,8 @@ export async function GET(request: NextRequest) {
     });
 
     if (!user) {
-      // Safe fallback: if we have a verified Discord email, link only to a pre-linked local record
-      // that already has this email and no discordId/supabaseAuthId conflict? Be conservative:
-      // only link when a local user has this email AND no discordId set AND no supabaseAuthId set.
+      // Safe fallback: only link by email when the local record is not already
+      // linked to a different Discord/Supabase identity.
       if (email) {
         const byEmail = await db.user.findUnique({
           where: { email },
@@ -122,19 +127,19 @@ export async function GET(request: NextRequest) {
         } else if (byEmail && byEmail.discordId === discordId) {
           user = byEmail;
         }
-        // If byEmail has supabaseAuthId but no discordId, do not auto-merge; create separate discord user below.
+        // If byEmail has supabaseAuthId but no discordId, do not auto-merge.
       }
     }
 
     if (!user) {
       // Create a new user for this Discord identity.
-      // Username may conflict; make it unique.
       const baseUsername = (discordUsername || `discord_${discordId}`).replace(/[^a-zA-Z0-9_]/g, "_").slice(0, 20) || `d_${discordId.slice(-8)}`;
       let username = baseUsername;
       for (let i = 0; i < 5; i++) {
         const conflict = await db.user.findUnique({ where: { username } });
         if (!conflict) break;
         username = `${baseUsername.slice(0, 16)}_${Math.floor(Math.random() * 9999)}`;
+        if (i === 4) username = `d_${discordId.slice(-10)}_${Date.now().toString().slice(-4)}`;
       }
 
       user = await db.user.create({
