@@ -37,6 +37,7 @@ function LoginForm() {
   const [configured, setConfigured] = useState<boolean | null>(null);
   const [resendCooldown, setResendCooldown] = useState(0);
   const [signedInUser, setSignedInUser] = useState<MePayload["user"]>(null);
+  const [mode, setMode] = useState<"signin" | "signup">("signin");
 
   useEffect(() => {
     if (resendCooldown <= 0) return;
@@ -48,6 +49,35 @@ function LoginForm() {
     if (next) return next;
     if (user?.club) return "/dashboard";
     return "/servers";
+  }
+
+  useEffect(() => {
+    const urlError = searchParams.get("error");
+    if (urlError) setError(urlError);
+  }, [searchParams]);
+
+  async function syncAuthState() {
+    try {
+      const res = await fetch("/api/auth/me", { cache: "no-store" });
+      const data: MePayload = await res.json().catch(() => ({ user: null, configured: false }));
+      setConfigured(data.configured);
+      if (data.user) {
+        if (next) {
+          router.replace(next);
+          return;
+        }
+        setSignedInUser(data.user);
+        return;
+      }
+      if (data.authenticated && data.needsProfile) {
+        setEmail((prev) => prev || data.email || "");
+        setStep("profile");
+        setInfo("Your email is verified. Choose a manager name to finish setup.");
+        return;
+      }
+    } catch {
+      // ignore
+    }
   }
 
   useEffect(() => {
@@ -80,6 +110,31 @@ function LoginForm() {
     };
   }, [router, next]);
 
+  // Detect email-link verification completing in this browser (session becomes available).
+  useEffect(() => {
+    if (configured === false) return;
+    let cancelled = false;
+    let subscription: { unsubscribe: () => void } | null = null;
+    (async () => {
+      try {
+        const supabase = createSupabaseBrowserClient();
+        const { data } = supabase.auth.onAuthStateChange(async (event, session) => {
+          if (cancelled) return;
+          if ((event === "SIGNED_IN" || event === "TOKEN_REFRESHED") && session) {
+            await syncAuthState();
+          }
+        });
+        subscription = data.subscription;
+      } catch {
+        // not configured or client unavailable
+      }
+    })();
+    return () => {
+      cancelled = true;
+      subscription?.unsubscribe();
+    };
+  }, [configured, next, router]);
+
   async function handleSendCode(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
@@ -94,7 +149,7 @@ function LoginForm() {
       const res = await fetch("/api/auth/send-otp", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: normalized }),
+        body: JSON.stringify({ email: normalized, next }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
@@ -104,7 +159,7 @@ function LoginForm() {
       setEmail(normalized);
       setStep("code");
       setResendCooldown(60);
-      setInfo(`We sent a verification code to ${normalized}. Enter it below.`);
+      setInfo(`We sent a verification code to ${normalized}. Enter the code below, or click the verification link in the same email.`);
     } catch {
       setError("Network error. Please check your connection and try again.");
     } finally {
@@ -189,7 +244,7 @@ function LoginForm() {
       const res = await fetch("/api/auth/send-otp", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: email.trim().toLowerCase() }),
+        body: JSON.stringify({ email: email.trim().toLowerCase(), next }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
@@ -258,7 +313,7 @@ function LoginForm() {
               <span className="text-[#b8ff3c]">the dugout</span>
             </h1>
             <p className="mt-5 max-w-md text-sm leading-7 text-[#98a8a0]">
-              Sign in with your email. No passwords — just a secure code sent to your inbox.
+              Sign in or create your account with email. No passwords — just a secure code or verification link sent to your inbox.
             </p>
             <div className="mt-8 space-y-3 text-sm text-[#c8d6ce]">
               <StepIndicator n={1} label="Enter your email" active={step === "email"} done={step === "code" || step === "profile"} />
@@ -275,10 +330,10 @@ function LoginForm() {
           <div className="mb-8 flex items-center justify-between gap-4">
             <div>
               <p className="font-display text-[11px] font-semibold tracking-[0.28em] text-[#b8ff3c] uppercase">
-                {step === "email" ? "Sign in" : step === "code" ? "Verify email" : "Manager profile"}
+                {step === "email" ? (mode === "signup" ? "Sign up" : "Sign in") : step === "code" ? "Verify email" : "Manager profile"}
               </p>
               <h2 className="font-display mt-2 text-4xl font-800 uppercase text-[#f2f7f4]">
-                {step === "email" ? "Continue with email" : step === "code" ? "Enter your code" : "Name your manager"}
+                {step === "email" ? (mode === "signup" ? "Create your account" : "Welcome back") : step === "code" ? "Confirm your email" : "Name your manager"}
               </h2>
             </div>
             <Link href="/menu" className="text-sm text-[#93a39a] hover:text-white lg:hidden">Menu</Link>
@@ -342,6 +397,22 @@ function LoginForm() {
 
               {step === "email" && (
                 <form onSubmit={handleSendCode} className="space-y-5">
+                  <div className="grid grid-cols-2 gap-2 border border-white/10 bg-black/20 p-1">
+                    <button
+                      type="button"
+                      onClick={() => setMode("signin")}
+                      className={`px-4 py-2.5 font-display text-[12px] font-700 tracking-[0.12em] uppercase transition-colors ${mode === "signin" ? "bg-[#b8ff3c] text-[#10210f]" : "text-[#9aaaa1] hover:text-white"}`}
+                    >
+                      Sign in
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setMode("signup")}
+                      className={`px-4 py-2.5 font-display text-[12px] font-700 tracking-[0.12em] uppercase transition-colors ${mode === "signup" ? "bg-[#b8ff3c] text-[#10210f]" : "text-[#9aaaa1] hover:text-white"}`}
+                    >
+                      Sign up
+                    </button>
+                  </div>
                   <div>
                     <label className="label" htmlFor="email">Email address</label>
                     <input
@@ -356,10 +427,14 @@ function LoginForm() {
                       maxLength={254}
                       required
                     />
-                    <p className="mt-2 text-xs text-[#7f8f87]">We&apos;ll send a one-time verification code to this email.</p>
+                    <p className="mt-2 text-xs text-[#7f8f87]">
+                      {mode === "signup"
+                        ? "We’ll email you a one-time code (and a verification link). New here? Your account is created after verification."
+                        : "We’ll email you a one-time code (and a verification link) to sign you back in."}
+                    </p>
                   </div>
                   <button type="submit" className="btn-primary w-full" disabled={loading}>
-                    {loading ? "Sending code..." : "Send verification code"}
+                    {loading ? "Sending code..." : mode === "signup" ? "Sign up with email" : "Sign in with email"}
                   </button>
                 </form>
               )}
@@ -440,6 +515,11 @@ function LoginForm() {
 
           <div className="mt-8 border-t border-white/10 pt-6">
             <p className="text-sm text-[#93a39a]">
+              {mode === "signup"
+                ? "Already have an account? Use the Sign in tab above with the same email."
+                : "New manager? Use the Sign up tab above — same secure email verification, no password."}
+            </p>
+            <p className="mt-2 text-sm text-[#7f8f87]">
               No password needed. Your account is secured by your email inbox.
             </p>
             <p className="mt-4 text-sm">

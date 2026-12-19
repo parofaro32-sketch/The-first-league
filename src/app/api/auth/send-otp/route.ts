@@ -7,6 +7,7 @@ import { ensureBootstrapped } from "@/lib/bootstrap";
 
 const schema = z.object({
   email: z.string().trim().email("Enter a valid email address.").max(254),
+  next: z.string().optional(),
 });
 
 export async function POST(request: Request) {
@@ -26,11 +27,19 @@ export async function POST(request: Request) {
     }
 
     const email = parsed.data.email.toLowerCase().trim();
+    const nextRaw = typeof parsed.data.next === "string" ? parsed.data.next : "";
+    const next = nextRaw.startsWith("/") && !nextRaw.startsWith("//") ? nextRaw : "";
+
+    const origin = new URL(request.url).origin;
+    const callbackUrl = new URL("/auth/callback", origin);
+    if (next) callbackUrl.searchParams.set("next", next);
+
     const supabase = await createSupabaseServerClient();
     const { error } = await supabase.auth.signInWithOtp({
       email,
       options: {
         shouldCreateUser: true,
+        emailRedirectTo: callbackUrl.toString(),
       },
     });
 
