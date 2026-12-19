@@ -2,8 +2,13 @@ import { NextResponse, type NextRequest } from "next/server";
 
 export async function GET(request: NextRequest) {
   const clientId = (process.env.DISCORD_CLIENT_ID || "").trim();
-  if (!clientId) {
-    return NextResponse.redirect(new URL("/login?error=discord_not_configured", request.url));
+  const clientSecret = (process.env.DISCORD_CLIENT_SECRET || "").trim();
+  if (!clientId || !clientSecret) {
+    const missing = [
+      !clientId ? "DISCORD_CLIENT_ID" : null,
+      !clientSecret ? "DISCORD_CLIENT_SECRET" : null,
+    ].filter(Boolean).join(", ");
+    return NextResponse.redirect(new URL(`/login?error=${encodeURIComponent(`Discord sign-in is not configured (missing: ${missing}). Add the env vars in Vercel and redeploy.`)}`, request.url));
   }
 
   const origin = new URL(request.url).origin;
