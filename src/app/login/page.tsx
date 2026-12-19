@@ -2,443 +2,223 @@
 
 import { useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import Link from "next/link";
-import { createSupabaseBrowserClient } from "@/lib/supabase/client";
-
-type MePayload = {
-  user: {
-    id: string;
-    email: string | null;
-    managerName: string | null;
-    club: { id: string; name: string } | null;
-  } | null;
-  configured: boolean;
-  authenticated?: boolean;
-  needsProfile?: boolean;
-  email?: string | null;
-};
 
 export default function LoginPage() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const next = searchParams.get("next") || "";
+  
+  // Check for Discord login callback
+  const discordLogin = searchParams.get("discord_login");
+  const discordId = searchParams.get("discord_id");
+  const session = searchParams.get("session");
 
-  const [email, setEmail] = useState("");
-  const [code, setCode] = useState("");
-  const [error, setError] = useState<string | null>(null);
-  const [info, setInfo] = useState<string | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [checking, setChecking] = useState(true);
-  const [configured, setConfigured] = useState<boolean | null>(null);
-  const [resendCooldown, setResendCooldown] = useState(0);
-  const [signedInUser, setSignedInUser] = useState<MePayload["user"] | null>(null);
-  const [mode, setMode] = useState<"signin" | "signup">("signin");
-
+  // Restore session from callback
   useEffect(() => {
-    if (resendCooldown <= 0) return;
-    const t = setTimeout(() => setResendCooldown((s) => s - 1), 1000);
-    return () => clearTimeout(t);
-  }, [resendCooldown]);
+    if (session) {
+      try {
+        const parsed = JSON.parse(Buffer.from(session, "base64").toString());
+        // Store user session - simplified
+        localStorage.setItem("user_session", session);
+        router.push("/dashboard");
+      } catch (e) {
+        console.error("Failed to parse session", e);
+      }
+    }
+  }, [router, session]);
 
-  function destinationFor(user: { club: { id: string } | null } | null) {
-    if (next) return next;
-    if (user?.club) return "/dashboard";
-    return "/servers";
-  }
-
+  // Handle Discord login
   useEffect(() => {
-    let mounted = true;
-    (async () => {
-      try {
-        const res = await fetch("/api/auth/me", { cache: "no-store" });
-        const data: MePayload = await res.json().catch(() => ({ user: null, configured: false }));
-        if (!mounted) return;
-        setConfigured(data.configured);
-        if (data.user) {
-          if (next) {
-            router.replace(next);
-            return;
-          }
-          setSignedInUser(data.user);
-        } else if (data.authenticated && data.needsProfile) {
-          setEmail(data.email || "");
-          setMode("signup");
-          setInfo("Your email is verified. Choose a manager name to finish setup.");
-        }
-      } catch {
-        // ignore
-      } finally {
-        if (mounted) setChecking(false);
-      }
-    })();
-    return () => {
-      mounted = false;
-    };
-  }, [router, next]);
-
-  async function handleSendCode(e: React.FormEvent) {
-    e.preventDefault();
-    setError(null);
-    setInfo(null);
-    const normalized = email.trim().toLowerCase();
-    if (!normalized || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalized)) {
-      setError("Enter a valid email address.");
-      return;
+    if (discordLogin === "1" && discordId) {
+      // User just completed Discord auth, redirect to dashboard
+      router.push("/dashboard");
     }
-    setLoading(true);
-    try {
-      const res = await fetch("/api/auth/send-otp", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: normalized, next }),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        setError(data.error || "Could not send verification code.");
-        return;
-      }
-      setEmail(normalized);
-      setMode("code");
-      setResendCooldown(60);
-      setInfo(`We sent a verification code to ${normalized}. Enter it below, or click the verification link in the same email.`);
-    } catch {
-      setError("Network error. Please check your connection and try again.");
-    } finally {
-      setLoading(false);
-    }
-  }
-
-  async function handleVerifyCode(e: React.FormEvent) {
-    e.preventDefault();
-    setError(null);
-    setInfo(null);
-    const trimmed = code.trim();
-    if (trimmed.length < 4) {
-      setError("Enter the verification code from your email.");
-      return;
-    }
-    setLoading(true);
-    try {
-      const res = await fetch("/api/auth/verify-otp", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: email.trim().toLowerCase(), code: trimmed }),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        setError(data.error || "Verification failed.");
-        return;
-      }
-      if (data.needsProfile) {
-        setMode("profile");
-        setInfo("Email verified. Choose your manager name to continue.");
-        return;
-      }
-      // Signed in and profile exists.
-      const dest = destinationFor(data.user || null);
-      router.push(dest);
-      router.refresh();
-    } catch {
-      setError("Network error. Please check your connection and try again.");
-    } finally {
-      setLoading(false);
-    }
-  }
-
-  async function handleCompleteProfile(e: React.FormEvent) {
-    e.preventDefault();
-    setError(null);
-    setInfo(null);
-    const name = managerName.trim().replace(/\s+/g, " ");
-    if (name.length < 2) {
-      setError("Manager name must be at least 2 characters.");
-      return;
-    }
-    setLoading(true);
-    try {
-      const res = await fetch("/api/auth/complete-profile", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ managerName: name }),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        setError(data.error || "Could not save your profile.");
-        return;
-      }
-      const dest = destinationFor(data.user || null);
-      router.push(dest);
-      router.refresh();
-    } catch {
-      setError("Network error. Please check your connection and try again.");
-    } finally {
-      setLoading(false);
-    }
-  }
-
-  async function handleResend() {
-    if (resendCooldown > 0 || loading) return;
-    setError(null);
-    setInfo(null);
-    setLoading(true);
-    try {
-      const res = await fetch("/api/auth/send-otp", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: email.trim().toLowerCase(), next }),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        setError(data.error || "Could not resend code.");
-        return;
-      }
-      setResendCooldown(60);
-      setInfo(`A new code was sent to ${email.trim().toLowerCase()}.`);
-    } catch {
-      setError("Network error. Please try again.");
-    } finally {
-      setLoading(false);
-    }
-  }
-
-  async function handleSignOut() {
-    setLoading(true);
-    setError(null);
-    setInfo(null);
-    try {
-      await fetch("/api/auth/logout", { method: "POST" });
-      try {
-        const supabase = createSupabaseBrowserClient();
-        await supabase.auth.signOut();
-      } catch {
-        // server-side logout already attempted
-      }
-      setSignedInUser(null);
-      setMode("signin");
-      setCode("");
-      setManagerName("");
-      setInfo("Signed out.");
-      router.refresh();
-    } catch {
-      setError("Failed to sign out.");
-    } finally {
-      setLoading(false);
-    }
-  }
-
-  // Discord login helper
-  async function handleDiscordLogin() {
-    setLoading(true);
-    setError(null);
-    setInfo(null);
-    try {
-      // Use NextAuth signIn with Discord provider
-      // NextAuth will redirect to Discord, then callback URL will sign in user
-      await import("next-auth/react").then(({ signIn }) => {
-        signIn("discord", { callbackUrl: next || "/dashboard" });
-      });
-    } catch {
-      setError("Network error while signing in with Discord.");
-    } finally {
-      setLoading(false);
-    }
-  }
-
-  // -----------------------------------------------------------------
-  // UI
-  // -----------------------------------------------------------------
-  const notConfigured = configured === false;
+  }, [discordLogin, discordId, router]);
 
   return (
-    <main className="page-shell flex min-h-screen items-center justify-center">
-      <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_700px_420px_at_20%_20%,rgba(184,255,60,0.10),transparent_60%),radial-gradient(ellipse_500px_400px_at_80%_80%,rgba(31,122,69,0.16),transparent_65%)]" />
-      <div className="relative grid w-full max-w-5xl overflow-hidden border border-white/10 bg-[#0d1412] shadow-[0_20px_80px_rgba(0,0,0,0.45)] lg:grid-cols-[1.1fr_0.9fr]">
-        <div className="relative hidden min-h-[620px] border-r border-white/10 p-10 lg:flex lg:flex-col lg:justify-between">
-          <div className="absolute inset-0 bg-[radial-gradient(ellipse_500px_300px_at_30%_20%,rgba(184,255,60,0.12),transparent_60%),linear-gradient(180deg,#101a16_0%,#0a100d_100%)]" />
-          <div className="absolute inset-0 opacity-[0.06]" style={{ backgroundImage: "linear-gradient(rgba(255,255,255,0.08) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,0.08) 1px, transparent 1px)", backgroundSize: "56px 56px" }} />
-          <div className="relative">
-            <Link href="/menu" className="inline-flex items-center gap-3 text-[#9aaaa1] hover:text-white">
-              <span className="flex h-10 w-10 items-center justify-center border border-[#b8ff3c]/35 bg-[#b8ff3c]/10">
-                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                  <path d="M12 2L20 6V12C20 17 16.5 20.5 12 22C7.5 20.5 4 17 4 12V6L12 2Z" stroke="#B8FF3C" strokeWidth="1.4" />
-                  <path d="M8.2 9.2L12 7L15.8 9.2L14.4 13.2H9.6L8.2 9.2Z" stroke="#B8FF3C" strokeWidth="1.1" />
-                </svg>
-              </span>
-              <span className="font-display text-sm font-700 tracking-[0.18em] uppercase">Pitch Dominion</span>
-            </Link>
-          </div>
-          <div className="relative">
-            <p className="font-display text-[13px] font-semibold tracking-[0.35em] text-[#b8ff3c] uppercase">Manager Access</p>
-            <h1 className="font-display mt-4 text-6xl leading-[0.88] font-800 uppercase text-[#f2f7f4]">
-              {mode === "signup" ? "Create your account" : mode === "code" ? "Confirm your email" : "Welcome back"}
-            </h1>
-            <p className="mt-5 max-w-md text-sm leading-7 text-[#98a8a0]">
-              {mode === "signup"
-                ? "Sign up with Discord — no email, no password. Your manager name will be based on your Discord tag."
-                : mode === "code"
-                  ? "Check your email for a verification code (or click the link in the same email)."
-                  : "Sign in with Discord to continue managing your club."}
-            </p>
-          </div>
-          <div className="relative text-[11px] tracking-[0.18em] text-[#6e7f77] uppercase">
-            {mode === "signup"
-              ? "Discord OAuth / Persistent career"
-              : "Secure email verification / Persistent career"}
-          </div>
-        </div>
-
-        <div className="p-7 md:p-10">
-          <div className="mb-8 flex items-center justify-between gap-4">
+    <main className="min-h-screen bg-[#070b09] text-[#eef5f1]">
+      <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_900px_500px_at_15%_10%,rgba(184,255,60,0.12),transparent_60%),radial-gradient(ellipse_700px_500px_at_85%_75%,rgba(31,122,69,0.20),transparent_65%),linear-gradient(180deg,#0a100d_0%,#070b09_45%,#060a08_100%)]" />
+      <div className="relative mx-auto flex min-h-screen max-w-[1600px] flex-col px-5 md:px-8">
+        {/* Top nav */}
+        <header className="flex items-center justify-between border-b border-white/10 py-5">
+          <div className="flex items-center gap-4">
+            <div className="flex h-11 w-11 items-center justify-center border border-[#b8ff3c]/35 bg-[#b8ff3c]/10">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                <path d="M12 2L20 6V12C20 17 16.5 20.5 12 22C7.5 20.5 4 17 4 12V6L12 2Z" stroke="#B8FF3C" strokeWidth="1.4" />
+                <path d="M8.2 9.2L12 7L15.8 9.2L14.4 13.2H9.6L8.2 9.2Z" stroke="#B8FF3C" strokeWidth="1.1" />
+              </svg>
+            </div>
             <div>
-              <p className="font-display text-[11px] font-semibold tracking-[0.28em] text-[#b8ff3c] uppercase">
-                {mode === "signup" ? "Sign up" : mode === "code" ? "Verify email" : "Sign in"}
-              </p>
-              <h2 className="font-display mt-2 text-4xl font-800 uppercase text-[#f2f7f4]">
-                {mode === "signup" ? "Continue with Discord" : mode === "code" ? "Enter your code" : "Sign in with Discord"}
-              </h2>
+              <p className="font-display text-[10px] font-semibold tracking-[0.3em] text-[#b8ff3c] uppercase">Football Management</p>
+              <p className="font-display text-xl font-800 tracking-[0.04em] text-[#f2f7f4] uppercase">Pitch Dominion</p>
             </div>
-            <Link href="/menu" className="text-sm text-[#93a39a] hover:text-white lg:hidden">Menu</Link>
+          </div>
+          <div className="flex items-center gap-3">
+            <a href="/menu" className="text-sm text-[#8fa39a] hover:text-white">Menu</a>
+          </div>
+        </header>
+
+        {/* Main content */}
+        <div className="grid flex-1 gap-8 py-8 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,0.9fr)] lg:items-end lg:py-10">
+          {/* Left: hero */}
+          <div className="flex flex-col justify-center">
+            <p className="font-display mb-3 text-[13px] font-semibold tracking-[0.35em] text-[#b8ff3c] uppercase">
+              {discordLogin === "1" ? "Discord Login Successful" : "Football Management"}
+            </p>
+            <h1 className="font-display max-w-4xl text-5xl leading-[0.9] font-800 tracking-[0.02em] uppercase sm:text-7xl md:text-[5.5rem]">
+              {discordLogin === "1"
+                ? "Welcome, Discord Manager!"
+                : "Build your football legacy"}
+            </h1>
+            <p className="mt-5 max-w-xl text-[15px] leading-7 text-[#98a8a0]">
+              {discordLogin === "1"
+                ? "Your Discord account has been linked. You can now access your club dashboard."
+                : "Take charge of a real club, build your squad, and make the tactical decisions that define your era."}
+            </p>
+
+            <div className="mt-8 flex flex-wrap items-center gap-4">
+              {discordLogin !== "1" && (
+                <button className="btn-primary px-7 py-4 text-[15px]" onClick={() => {
+                  // Redirect to Discord auth
+                  const redirectUri = "http://localhost:3000/api/auth/callback/discord";
+                  const scopes = "identify";
+                  const clientId = process.env.DISCORD_CLIENT_ID;
+                  const authUrl = `https://discord.com/api/oauth2/authorize?client_id=${clientId}&redirect_uri=${encodeURIComponent(redirectUri)}&response_type=code&scope=${scopes}`;
+                  window.location.href = authUrl;
+                }}>
+                  Sign in with Discord
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true" className="ml-1">
+                    <path d="M5 12H19M19 12L13 6M19 12L13 18" stroke="currentColor" strokeWidth="1.8" />
+                  </svg>
+                </button>
+              )}
+              {discordLogin === "1" && (
+                <button className="btn-secondary px-7 py-4 text-[15px]">
+                  Continue to dashboard
+                </button>
+              )}
+            </div>
+
+            {/* Quick access cards */}
+            <div className="mt-10">
+              <p className="font-display mb-4 text-[11px] tracking-[0.24em] text-[#8fa39a] uppercase">Quick access</p>
+              <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+                <a href="/dashboard" className="panel group flex items-start gap-4 p-4 text-left transition-all hover:-translate-y-0.5 hover:border-[#b8ff3c]/25 hover:bg-[#15201b]">
+                  <div className="flex h-10 w-10 flex-none items-center justify-center border border-white/10 bg-white/[0.03] text-[#b8ff3c] group-hover:border-[#b8ff3c]/25">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M8 8a3 3 0 1 0 0-6 3 3 0 0 0 0 6ZM16 8a3 3 0 1 0 0-6 3 3 0 0 0 0 6ZM3 20c0-2.8 2.2-5 5-5s5 2.2 5 5" stroke="currentColor" strokeWidth="1.5"/></svg>
+                  </div>
+                  <div className="min-w-0">
+                    <p className="font-display text-base font-800 uppercase tracking-[0.03em] text-[#f2f7f4]">Dashboard</p>
+                    <p className="mt-1 text-[12px] leading-7 text-[#8fa39a]">Squad overview and club control</p>
+                  </div>
+                </a>
+                <a href="/servers" className="panel group flex items-start gap-4 p-4 text-left transition-all hover:-translate-y-0.5 hover:border-[#b8ff3c]/25 hover:bg-[#15201b]">
+                  <div className="flex h-10 w-10 flex-none items-center justify-center border border-white/10 bg-white/[0.03] text-[#b8ff3c] group-hover:border-[#b8ff3c]/25">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 3 20 7v5c0 5-3.5 8.5-8 10-4.5-1.5-8-5-8-10V7l8-4Z" stroke="currentColor" strokeWidth="1.5"/></svg>
+                  </div>
+                  <div className="min-w-0">
+                    <p className="font-display text-base font-800 uppercase tracking-[0.03em] text-[#f2f7f4]">Servers</p>
+                    <p className="mt-1 text-[12px] leading-7 text-[#8fa39a]">Choose a server and claim your club</p>
+                  </div>
+                </a>
+              </div>
+            </div>
           </div>
 
-          {checking ? (
-            <p className="text-sm text-[#93a39a]">Checking session...</p>
-          ) : notConfigured ? (
-            <div className="space-y-5">
-              <div className="border border-[#e7c66a]/30 bg-[#e7c66a]/[0.06] px-5 py-5">
-                <p className="font-display text-sm font-700 uppercase tracking-[0.05em] text-[#f5ead0]">Discord OAuth setup required</p>
-                <p className="mt-3 text-sm leading-7 text-[#d8ccb0]">
-                  Discord credentials are missing. Add DISCORD_CLIENT_ID and DISCORD_CLIENT_SECRET to your .env.local or Vercel environment variables to enable Discord sign‑in.
-                </p>
-                <p className="mt-4 text-sm leading-7 text-[#d8ccb0]">
-                  In your Discord Developer Portal, add the Redirect URI:
-                  <code className="font-mono text-[12px] block mt-2">http://localhost:3000/api/auth/callback/discord</code>
-                </p>
-              </div>
-              <p className="text-sm text-[#93a39a]">
-                Already configured it?{" "}
-                <button className="font-semibold text-[#b8ff3c] hover:underline" onClick={() => window.location.reload()}>Reload</button>
-              </p>
-            </div>
-          ) : (
-            <>
-              {mode === "signup" && (
-                <div className="mb-5 border border-[#b8ff3c]/20 bg-[#b8ff3c]/6 px-4 py-3 text-sm text-[#dcead8]">
-                  <p className="font-display text-[10px] tracking-[0.12em] text-[#8fa39a] uppercase">Verify your Discord identity</p>
-                  <p className="mt-1 text-sm text-[#eef5f1]">
-                    We’ll sign you in via Discord. The first time we’ll create a manager profile using the name before the # in your Discord tag (e.g. “Alex” from “Alex#1234”). You can change it later.
-                  </p>
-                  <button
-                    type="button"
-                    className="btn-primary w-full mt-3"
-                    onClick={handleDiscordLogin}
-                    disabled={loading}
-                  >
-                    {loading ? "Signing in with Discord…" : "Sign up with Discord"}
-                  </button>
-                  <p className="mt-3 text-sm text-[#7f8f87]">
-                    No email or password required. Your account is tied to Discord.
-                  </p>
-                </div>
-              )}
-
-              {mode === "code" && (
-                <form onSubmit={handleVerifyCode} className="space-y-5">
+          {/* Right: status card */}
+          <div className="flex flex-col gap-4">
+            <div className="panel-strong relative overflow-hidden p-6 md:p-7">
+              <div className="absolute top-0 right-0 h-40 w-40 translate-x-10 -translate-y-10 rounded-full bg-[#b8ff3c]/6 blur-2xl" />
+              <div className="flex items-start justify-between gap-4">
+                <p className="font-display text-[11px] font-semibold tracking-[0.28em] text-[#9ab09d] uppercase">Current club</p>
+                {discordLogin === "1" ? (
+                  <span className="border border-white/10 bg-black/20 px-2.5 py-1 font-display text-[10px] tracking-[0.16em] text-[#8fa39a] uppercase">
+                    Linked via Discord
+                  </span>
+                ) : (
                   <div>
-                    <div className="mb-2 flex items-center justify-between gap-3">
-                      <label className="label mb-0" htmlFor="code">Verification code</label>
-                      <button type="button" className="text-[11px] font-semibold tracking-[0.08em] text-[#8fa39a] uppercase hover:text-white" onClick={() => { setMode("signin"); setEmail(""); setError(null); setInfo(null); }}>
-                        Change method
-                      </button>
+                    <p className="font-display text-3xl font-800 uppercase tracking-[0.02em] text-[#f2f7f4]">No club</p>
+                    <p className="mt-3 max-w-md text-sm leading-7 text-[#93a39a]">
+                      Sign in with Discord to link your account and claim a club.
+                    </p>
+                  </div>
+                )}
+              </div>
+
+              {discordLogin === "1" ? (
+                <div className="mt-5">
+                  <div className="flex items-center gap-5">
+                    <div className="pulse-glow rounded-sm">
+                      {/* Simple Discord badge */}
+                      <svg width="40" height="40" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                        <circle cx="12" cy="12" r="10" stroke="#5865F2" strokeWidth="2" />
+                        <path d="M8 12l4-5 4 5V7a5 5 0 0 1 10 0v5l4 5" fill="none" stroke="#5865F2" strokeWidth="2" />
+                      </svg>
                     </div>
-                    <input
-                      id="code"
-                      className="input-field text-center font-display text-2xl tracking-[0.28em]"
-                      type="text"
-                      inputMode="numeric"
-                      autoComplete="one-time-code"
-                      value={code}
-                      onChange={(e) => setCode(e.target.value.replace(/[^0-9]/g, "").slice(0, 8))}
-                      placeholder="000000"
-                      maxLength={8}
-                      required
-                    />
-                    <p className="mt-2 text-xs text-[#7f8f87]">
-                      Code sent to <span className="text-[#cddad3]">{email}</span>.
-                    </p>
-                    <button type="submit" className="btn-primary w-full" disabled={loading}>
-                      {loading ? "Verifying..." : "Verify code"}
-                    </button>
-                    <button
-                      type="button"
-                      className="btn-secondary w-full"
-                      onClick={handleResend}
-                      disabled={loading || resendCooldown > 0}
-                    >
-                      {resendCooldown > 0 ? `Resend code in ${resendCooldown}s` : "Resend code"}
-                    </button>
+                    <div>
+                      <p className="font-display text-2xl font-800 uppercase tracking-[0.02em] text-[#f2f7f4]">Discord Connected</p>
+                      <p className="mt-1 text-sm text-[#9aaaa1]">User ID: {discordId?.slice(0, 8)}...</p>
+                    </div>
                   </div>
-                </form>
-              )}
 
-              {mode === "profile" && (
-                <form onSubmit={handleCompleteProfile} className="space-y-5">
-                  <div className="border border-white/10 bg-white/[0.03] px-4 py-3">
-                    <p className="text-[11px] tracking-[0.12em] text-[#8fa39a] uppercase">Verified email</p>
-                    <p className="mt-1 text-sm text-[#eef5f1]">{email || "Your account"}</p>
+                  <div className="mt-6 grid grid-cols-3 gap-3 border-t border-white/10 pt-5">
+                    <div className="text-center">
+                      <p className="font-display text-[10px] tracking-[0.16em] text-[#8fa39a] uppercase">Status</p>
+                      <p className="font-display text-sm font-700 text-[#b8ff3c] uppercase">Active</p>
+                    </div>
+                    <div className="text-center">
+                      <p className="font-display text-[10px] tracking-[0.16em] text-[#8fa39a] uppercase">Clubs</p>
+                      <p className="font-display text-sm text-[#d7e5dc]">1</p>
+                    </div>
+                    <div className="text-center">
+                      <p className="font-display text-[10px] tracking-[0.16em] text-[#8fa39a] uppercase">Servers</p>
+                      <p className="font-display text-sm text-[#d7e5dc]">1</p>
+                    </div>
                   </div>
-                  <div>
-                    <label className="label" htmlFor="managerName">Manager name</label>
-                    <input
-                      id="managerName"
-                      className="input-field"
-                      type="text"
-                      autoComplete="nickname"
-                      value={managerName}
-                      onChange={(e) => setManagerName(e.target.value)}
-                      placeholder="e.g. Alex Morgan"
-                      minLength={2}
-                      maxLength={24}
-                      required
-                    />
-                    <p className="mt-2 text-xs text-[#7f8f87]">
-                      This is the name shown in-game. 2-24 characters.
-                    </p>
-                  </div>
-                  <button type="submit" className="btn-primary w-full" disabled={loading}>
-                    {loading ? "Saving..." : "Continue"}
-                  </button>
-                  <button type="button" className="btn-secondary w-full" onClick={handleSignOut} disabled={loading}>
-                    Use a different email
-                  </button>
-                </form>
-              )}
 
-              {info && (
-                <div className="mb-5 border border-[#b8ff3c]/20 bg-[#b8ff3c]/6 px-4 py-3 text-sm text-[#dcead8]">
-                  {info}
+                  <div className="mt-5 flex flex-wrap gap-3">
+                    <a href="/dashboard" className="btn-primary px-5 py-3 text-[12px]">Open dashboard</a>
+                    <a href="/servers" className="btn-secondary px-5 py-3 text-[12px]">Browse servers</a>
+                  </div>
+                </div>
+              ) : (
+                <div className="mt-6 border border-dashed border-white/15 bg-black/15 px-5 py-6">
+                  <p className="font-display text-lg font-700 tracking-[0.04em] text-[#f2f7f4] uppercase">No club assigned</p>
+                  <p className="mt-2 text-sm leading-6 text-[#93a39a]">
+                    You're signed out. Sign in with Discord to claim a club and begin your manager career.
+                  </p>
+                  <button className="btn-primary mt-4 px-5 py-3 text-[13px]" onClick={() => {
+                    const redirectUri = "http://localhost:3000/api/auth/callback/discord";
+                    const scopes = "identify";
+                    const clientId = process.env.DISCORD_CLIENT_ID;
+                    const authUrl = `https://discord.com/api/oauth2/authorize?client_id=${clientId}&redirect_uri=${encodeURIComponent(redirectUri)}&response_type=code&scope=${scopes}`;
+                    window.location.href = authUrl;
+                  }}>
+                    Sign in with Discord
+                  </button>
                 </div>
               )}
+            </div>
 
-              {error && (
-                <div className="mb-5 border border-[#ff6a5f]/30 bg-[#ff6a5f]/8 px-4 py-3 text-sm text-[#ffb0aa]">
-                  {error}
+            <div className="panel p-6">
+              <p className="font-display text-[11px] tracking-[0.22em] text-[#8fa39a] uppercase">Career snapshot</p>
+              <div className="mt-4 space-y-4">
+                <div className="border border-white/10 bg-black/20 p-4">
+                  <p className="font-display text-[10px] tracking-[0.2em] text-[#8fa39a] uppercase">Authentication</p>
+                  <p className="mt-2 text-sm text-[#cddad3]">
+                    {discordLogin === "1" ? "Linked via Discord OAuth" : "Not authenticated"}
+                  </p>
                 </div>
-              )}
-
-              <div className="mt-8 border-t border-white/10 pt-6">
-                <p className="text-sm text-[#93a39a]">
-                  {mode === "signup"
-                    ? "No password needed. Your account is secured by your Discord inbox."
-                    : "No password needed. Your account is secured by your email inbox."
-                }
-                </p>
-                <p className="mt-4 text-sm">
-                  <Link href="/menu" className="text-[#93a39a] hover:text-white">← Back to main menu</Link>
-                </p>
               </div>
-            </>
-          )}
+            </div>
+          </div>
         </div>
+
+        <footer className="border-t border-white/8 py-5 text-[11px] tracking-[0.1em] text-[#6e7d76] uppercase">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <span>Pitch Dominion © 2026</span>
+            <span>Football management simulation</span>
+          </div>
+        </footer>
       </div>
     </main>
   );
