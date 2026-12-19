@@ -3,13 +3,7 @@ import { db } from "@/lib/db";
 import { ensureBootstrapped } from "@/lib/bootstrap";
 import { createSession } from "@/lib/session";
 import { logger } from "@/lib/logger";
-
-function getOrigin(request: NextRequest): string {
-  const proto = (request.headers.get("x-forwarded-proto") || request.nextUrl.protocol.replace(":", "") || "https").split(",")[0].trim();
-  const host = (request.headers.get("x-forwarded-host") || request.headers.get("host") || request.nextUrl.host).split(",")[0].trim();
-  if (host) return `${proto}://${host}`;
-  return request.nextUrl.origin;
-}
+import { getDiscordOAuthOrigin, getDiscordRedirectUri } from "@/lib/discord-oauth";
 
 function safeNext(value: string | null): string {
   const nextRaw = value || "";
@@ -20,7 +14,7 @@ function safeNext(value: string | null): string {
 
 export async function GET(request: NextRequest) {
   const url = new URL(request.url);
-  const origin = getOrigin(request);
+  const origin = getDiscordOAuthOrigin(request);
   const code = url.searchParams.get("code");
   const error = url.searchParams.get("error");
   const state = url.searchParams.get("state");
@@ -45,7 +39,7 @@ export async function GET(request: NextRequest) {
   }
 
   // Must match the redirect_uri used in the authorize request exactly.
-  const redirectUri = `${origin}/api/auth/callback/discord`;
+  const redirectUri = getDiscordRedirectUri(request);
 
   try {
     await ensureBootstrapped();

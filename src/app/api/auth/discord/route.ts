@@ -1,12 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
-
-function getOrigin(request: NextRequest): string {
-  // Prefer forwarded headers (Vercel/proxies), then nextUrl.
-  const proto = (request.headers.get("x-forwarded-proto") || request.nextUrl.protocol.replace(":", "") || "https").split(",")[0].trim();
-  const host = (request.headers.get("x-forwarded-host") || request.headers.get("host") || request.nextUrl.host).split(",")[0].trim();
-  if (host) return `${proto}://${host}`;
-  return request.nextUrl.origin;
-}
+import { getDiscordRedirectUri, getDiscordOAuthOrigin } from "@/lib/discord-oauth";
 
 export async function GET(request: NextRequest) {
   const clientId = (process.env.DISCORD_CLIENT_ID || "").trim();
@@ -19,19 +12,22 @@ export async function GET(request: NextRequest) {
     return NextResponse.redirect(new URL(`/login?error=${encodeURIComponent(`Discord sign-in is not configured (missing: ${missing}). Add the env vars in Vercel and redeploy.`)}`, request.url));
   }
 
-  const origin = getOrigin(request);
-  const redirectUri = `${origin}/api/auth/callback/discord`;
+  const origin = getDiscordOAuthOrigin(request);
+  const redirectUri = getDiscordRedirectUri(request);
   const nextRaw = request.nextUrl.searchParams.get("next") || "";
   const next = nextRaw.startsWith("/") && !nextRaw.startsWith("//") ? nextRaw : "";
 
   // Debug helper: /api/auth/discord?debug=1 shows the computed redirect URI.
   // Does not expose the client secret.
   if (request.nextUrl.searchParams.get("debug") === "1") {
+    const requestHost = (request.headers.get("x-forwarded-host") || request.headers.get("host") || request.nextUrl.host);
     return NextResponse.json({
       ok: true,
       clientId,
       redirectUri,
       origin,
+      requestHost,
+      vercelProjectProductionUrl: process.env.VERCEL_PROJECT_PRODUCTION_URL || null,
       note: "Add this exact redirectUri in Discord Developer Portal > OAuth2 > Redirects, then Save Changes.",
     });
   }
