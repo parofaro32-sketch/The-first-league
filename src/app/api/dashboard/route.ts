@@ -3,10 +3,12 @@ import { db } from "@/lib/db";
 import { getCurrentUser, displayName } from "@/lib/session";
 import { createDefaultLineup, ensureBootstrapped } from "@/lib/bootstrap";
 import { logger } from "@/lib/logger";
+import { processDueScoutingJobs } from "@/lib/free-agents";
 
 export async function GET() {
   try {
     await ensureBootstrapped();
+    await processDueScoutingJobs().catch(() => {});
     const user = await getCurrentUser();
     if (!user) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
@@ -64,12 +66,31 @@ export async function GET() {
       .filter((s) => playerIds.has(s.playerId))
       .map((s) => ({
         playerId: s.playerId,
-        slotType: s.slotType,
+        slotType: s.slotType as "STARTER" | "BENCH",
         slotIndex: s.slotIndex,
         position: s.position,
         customX: s.customX,
         customY: s.customY,
       }));
+
+    // Ensure any squad players not present in lineup slots are surfaced as bench.
+    const slottedIds = new Set(slotPayload.map((s) => s.playerId));
+    const missing = club.players.filter((p) => !slottedIds.has(p.id));
+    if (missing.length > 0) {
+      const maxBench = slotPayload
+        .filter((s) => s.slotType === "BENCH")
+        .reduce((m, s) => Math.max(m, s.slotIndex), -1);
+      missing.forEach((p, i) => {
+        slotPayload.push({
+          playerId: p.id,
+          slotType: "BENCH",
+          slotIndex: maxBench + 1 + i,
+          position: p.mainPosition,
+          customX: null,
+          customY: null,
+        });
+      });
+    }
 
     return NextResponse.json({
       user: { id: user.id, username: user.username, managerName: displayName(user) },

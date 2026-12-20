@@ -1,6 +1,6 @@
 import crypto from "crypto";
 import { db, getDatabaseUrl } from "./db";
-import { generateServers, generateClubsForServer, generateSquadForClub } from "./generators";
+import { generateServers, generateClubsForServer, generateSquadForClub, generateFreeAgentsForServer } from "./generators";
 import { DEFAULT_FORMATION_ID, getFormation } from "./formations";
 import { logger } from "./logger";
 import { getSqliteInitStatements } from "./sqlite-schema";
@@ -117,7 +117,12 @@ async function doBootstrap(): Promise<void> {
     const clubCount = await db.club.count();
     const playerCount = await db.player.count();
     logger.info("bootstrap: existing data found", { servers: existing, clubs: clubCount, players: playerCount });
-    if (clubCount >= 300 && playerCount >= 7500) return;
+    if (clubCount >= 300 && playerCount >= 7500) {
+      // Still ensure additive features exist (free agents, budgets).
+      await ensureFreeAgents();
+      await ensureClubBudgets();
+      return;
+    }
     // If partially seeded, fall through to repair missing pieces only.
   }
 
@@ -253,10 +258,108 @@ async function doBootstrap(): Promise<void> {
     }
   }
 
+  await ensureFreeAgents();
   await ensureClubBudgets();
   logger.info("bootstrap: complete");
 }
 
+
+
+async function ensureFreeAgents(): Promise<void> {
+  const servers = await db.server.findMany({
+    select: { id: true, name: true, sortOrder: true },
+    orderBy: { sortOrder: "asc" },
+  });
+
+  for (let i = 0; i < servers.length; i++) {
+    const server = servers[i];
+    const existingCount = await db.freeAgent.count({ where: { serverId: server.id } });
+    if (existingCount >= 50) continue;
+
+    // If there are some but fewer than 50 (partial previous run), top up to 50.
+    // Do NOT delete existing ones (they may have been scouted/signed).
+    const toCreate = 50 - existingCount;
+    const generated = generateFreeAgentsForServer(server.name, Math.max(0, server.sortOrder - 1));
+    // Pick agents that don't collide by identity within this server.
+    const existing = await db.freeAgent.findMany({
+      where: { serverId: server.id },
+      select: { firstName: true, lastName: true, age: true, mainPosition: true },
+    });
+    const existingKeys = new Set(existing.map((p) => `${p.firstName}|${p.lastName}|${p.age}|${p.mainPosition}`));
+
+    const rows: Array<{
+      id: string; serverId: string; firstName: string; lastName: string; age: number; nationality: string;
+      ovr: number; potential: number; mainPosition: string; secondaryPosition: string;
+      pace: number; shooting: number; passing: number; dribbling: number; defending: number; physical: number; goalkeeping: number;
+      status: string;
+    }> = [];
+
+    for (const g of generated) {
+      if (rows.length >= toCreate) break;
+      const key = `${g.firstName}|${g.lastName}|${g.age}|${g.mainPosition}`;
+      if (existingKeys.has(key)) continue;
+      existingKeys.add(key);
+      rows.push({
+        id: newId(),
+        serverId: server.id,
+        firstName: g.firstName,
+        lastName: g.lastName,
+        age: g.age,
+        nationality: g.nationality,
+        ovr: g.ovr,
+        potential: g.potential,
+        mainPosition: g.mainPosition,
+        secondaryPosition: g.secondaryPosition,
+        pace: g.pace,
+        shooting: g.shooting,
+        passing: g.passing,
+        dribbling: g.dribbling,
+        defending: g.defending,
+        physical: g.physical,
+        goalkeeping: g.goalkeeping,
+        status: "AVAILABLE",
+      });
+    }
+
+    // If we still need more (name collisions), generate extra with an offset.
+    let extraAttempt = 0;
+    while (rows.length < toCreate && extraAttempt < 10) {
+      extraAttempt++;
+      const more = generateFreeAgentsForServer(server.name + "-x" + extraAttempt, Math.max(0, server.sortOrder - 1) + extraAttempt * 100);
+      for (const g of more) {
+        if (rows.length >= toCreate) break;
+        const key = `${g.firstName}|${g.lastName}|${g.age}|${g.mainPosition}|${extraAttempt}`;
+        if (existingKeys.has(key)) continue;
+        existingKeys.add(key);
+        rows.push({
+          id: newId(),
+          serverId: server.id,
+          firstName: g.firstName,
+          lastName: g.lastName,
+          age: g.age,
+          nationality: g.nationality,
+          ovr: g.ovr,
+          potential: g.potential,
+          mainPosition: g.mainPosition,
+          secondaryPosition: g.secondaryPosition,
+          pace: g.pace,
+          shooting: g.shooting,
+          passing: g.passing,
+          dribbling: g.dribbling,
+          defending: g.defending,
+          physical: g.physical,
+          goalkeeping: g.goalkeeping,
+          status: "AVAILABLE",
+        });
+      }
+    }
+
+    if (rows.length > 0) {
+      await db.freeAgent.createMany({ data: rows });
+      logger.info("bootstrap.ensureFreeAgents: created free agents", { server: server.name, created: rows.length });
+    }
+  }
+}
 export async function createDefaultLineup(clubId: string): Promise<void> {
   const existing = await db.lineup.findUnique({ where: { clubId }, select: { id: true } });
   if (existing) return;

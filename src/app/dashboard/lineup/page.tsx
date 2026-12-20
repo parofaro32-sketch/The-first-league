@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import ClubBadge from "@/components/ClubBadge";
+import { AppShell } from "@/components/AppShell";
 import { FORMATIONS, getFormation, DEFAULT_FORMATION_ID } from "@/lib/formations";
 
 type Player = {
@@ -535,16 +536,16 @@ export default function LineupEditorPage() {
   }
 
   if (loading) {
-    return <main className="page-shell min-h-screen flex items-center justify-center"><p className="text-[#98a8a0]">Loading tactical board...</p></main>;
+    return <main className="min-h-screen bg-[#090c10] flex items-center justify-center px-5"><p className="text-[#98a6b3]">Loading tactical board...</p></main>;
   }
 
   if (error || !payload) {
     const needsSignIn = (error || "").toLowerCase().includes("sign in");
     const noClub = (error || "").toLowerCase().includes("no club");
     return (
-      <main className="page-shell min-h-screen flex items-center justify-center">
+      <main className="min-h-screen bg-[#090c10] flex items-center justify-center px-5">
         <div className="panel max-w-lg p-8 text-center">
-          <p className="font-display text-2xl font-800 uppercase text-[#f2f7f4]">Lineup unavailable</p>
+          <p className="font-display text-2xl font-800 uppercase text-[#f3f6f8]">Lineup unavailable</p>
           <p className="mt-3 text-sm text-[#ffb0aa]">{error || "Something went wrong."}</p>
           <div className="mt-5 flex justify-center gap-3">
             <button className="btn-secondary px-4 py-2 text-[12px]" onClick={() => { setLoading(true); load(); }}>Retry</button>
@@ -569,36 +570,31 @@ export default function LineupEditorPage() {
   const startersCount = starters.filter(s => s.playerId).length;
 
   return (
-    <main className="min-h-screen bg-[#070b09] text-[#eef5f1]">
-      {/* Header */}
-      <div className="border-b border-white/10 bg-[#0b1110]/95 backdrop-blur-sm">
-        <div className="mx-auto flex max-w-[1760px] flex-col gap-4 px-5 py-4 md:px-8 lg:flex-row lg:items-center lg:justify-between">
+    <AppShell active="tactics">
+      <div className="mx-auto max-w-[1760px] px-5 py-6 md:px-8">
+        {/* Tactical control bar */}
+        <div className="mb-6 flex flex-col gap-4 rounded-xl border border-white/8 bg-white/[0.02] p-4 md:p-5 lg:flex-row lg:items-center lg:justify-between">
           <div className="flex items-center gap-4">
-            <button onClick={() => router.push("/dashboard")} className="font-display text-[12px] font-semibold tracking-[0.16em] text-[#8fa39a] uppercase hover:text-white">
-              ← Dashboard
-            </button>
-            <div className="hidden h-6 w-px bg-white/10 sm:block" />
-            <div className="flex items-center gap-3">
-              <ClubBadge
-                abbreviation={club.abbreviation}
-                primaryColor={club.primaryColor}
-                secondaryColor={club.secondaryColor}
-                accentColor={club.accentColor}
-                shape={club.badgeShape}
-                size="sm"
-              />
-              <div>
-                <p className="font-display text-[10px] tracking-[0.2em] text-[#8fa39a] uppercase">{club.serverName} · {managerName}</p>
-                <p className="font-display text-lg font-800 uppercase tracking-[0.03em] text-[#f2f7f4]">{club.name}</p>
-              </div>
+            <ClubBadge
+              abbreviation={club.abbreviation}
+              primaryColor={club.primaryColor}
+              secondaryColor={club.secondaryColor}
+              accentColor={club.accentColor}
+              shape={club.badgeShape}
+              size="md"
+            />
+            <div>
+              <p className="font-display text-[10px] tracking-[0.22em] text-[#8d99a6] uppercase">{club.serverName} · {managerName}</p>
+              <p className="font-display text-2xl font-700 uppercase tracking-[0.02em] text-[#f3f6f8]">{club.name}</p>
+              <p className="mt-1 text-[12px] text-[#8d99a6]">Drag players on the pitch to adjust positions. Click two players to swap.</p>
             </div>
           </div>
           <div className="flex flex-wrap items-center gap-3">
-            <div className="flex items-center gap-3 border border-white/10 bg-white/[0.03] px-3 py-2">
-              <label className="font-display text-[10px] tracking-[0.18em] text-[#8fa39a] uppercase" htmlFor="formation-select">Formation</label>
+            <div className="flex items-center gap-3 rounded-md border border-white/10 bg-black/20 px-3 py-2.5">
+              <label className="font-display text-[10px] tracking-[0.18em] text-[#8d99a6] uppercase" htmlFor="formation-select">Formation</label>
               <select
                 id="formation-select"
-                className="bg-transparent font-display text-base font-700 uppercase tracking-[0.04em] text-[#f2f7f4] outline-none"
+                className="bg-transparent font-display text-base font-700 uppercase tracking-[0.04em] text-[#f3f6f8] outline-none"
                 value={formationId}
                 onChange={(e) => handleFormationChange(e.target.value)}
               >
@@ -613,34 +609,31 @@ export default function LineupEditorPage() {
             </button>
           </div>
         </div>
-      </div>
-
-      <div className="mx-auto max-w-[1760px] px-5 py-6 md:px-8">
         <div className="mb-5 flex flex-col gap-4 xl:flex-row xl:items-end xl:justify-between">
           <div>
-            <p className="font-display text-[11px] tracking-[0.28em] text-[#b8ff3c] uppercase">Tactical Board</p>
-            <h1 className="font-display mt-2 text-4xl font-800 uppercase tracking-[0.02em] text-[#f2f7f4] sm:text-5xl">Matchday setup</h1>
-            <p className="mt-2 max-w-3xl text-sm leading-7 text-[#98a8a0]">
+            <p className="font-display text-[11px] tracking-[0.28em] text-[#f5c86a] uppercase">Tactical Board</p>
+            <h1 className="font-display mt-2 text-4xl font-800 uppercase tracking-[0.02em] text-[#f3f6f8] sm:text-5xl">Matchday setup</h1>
+            <p className="mt-2 max-w-3xl text-sm leading-7 text-[#98a6b3]">
               Build your starting XI, set the shape, and fine-tune positions. Click a player to select, then click another to swap. 
               Drag markers on the pitch to adjust positioning. Save when you&apos;re ready.
             </p>
           </div>
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 xl:w-auto">
             <div className="panel px-4 py-3">
-              <p className="font-display text-[10px] tracking-[0.16em] text-[#8fa39a] uppercase">Formation</p>
-              <p className="font-display mt-1 text-xl font-800 text-[#b8ff3c]">{formation.name}</p>
+              <p className="font-display text-[10px] tracking-[0.16em] text-[#8d99a6] uppercase">Formation</p>
+              <p className="font-display mt-1 text-xl font-800 text-[#f5c86a]">{formation.name}</p>
             </div>
             <div className="panel px-4 py-3">
-              <p className="font-display text-[10px] tracking-[0.16em] text-[#8fa39a] uppercase">Starters</p>
-              <p className="font-display mt-1 text-xl font-800 text-[#f2f7f4]">{startersCount}/11</p>
+              <p className="font-display text-[10px] tracking-[0.16em] text-[#8d99a6] uppercase">Starters</p>
+              <p className="font-display mt-1 text-xl font-800 text-[#f3f6f8]">{startersCount}/11</p>
             </div>
             <div className="panel px-4 py-3">
-              <p className="font-display text-[10px] tracking-[0.16em] text-[#8fa39a] uppercase">Bench</p>
-              <p className="font-display mt-1 text-xl font-800 text-[#f2f7f4]">{bench.length}/{Math.max(0, (payload?.players.length ?? 0) - 11)}</p>
+              <p className="font-display text-[10px] tracking-[0.16em] text-[#8d99a6] uppercase">Bench</p>
+              <p className="font-display mt-1 text-xl font-800 text-[#f3f6f8]">{bench.length}/{Math.max(0, (payload?.players.length ?? 0) - 11)}</p>
             </div>
             <div className="panel px-4 py-3">
-              <p className="font-display text-[10px] tracking-[0.16em] text-[#8fa39a] uppercase">Status</p>
-              <p className={`font-display mt-1 text-xl font-800 ${dirty ? "text-[#e7c66a]" : "text-[#b8ff3c]"}`}>{dirty ? "Unsaved" : "Saved"}</p>
+              <p className="font-display text-[10px] tracking-[0.16em] text-[#8d99a6] uppercase">Status</p>
+              <p className={`font-display mt-1 text-xl font-800 ${dirty ? "text-[#e7c66a]" : "text-[#f5c86a]"}`}>{dirty ? "Unsaved" : "Saved"}</p>
             </div>
           </div>
         </div>
@@ -649,7 +642,7 @@ export default function LineupEditorPage() {
           <div className={`mb-5 border px-4 py-3 text-sm ${
             notice.type === "error"
               ? "border-[#ff6a5f]/30 bg-[#ff6a5f]/8 text-[#ffb0aa]"
-              : "border-[#b8ff3c]/30 bg-[#b8ff3c]/8 text-[#dcead8]"
+              : "border-[#f5c86a]/30 bg-[#f5c86a]/[0.08] text-[#f3e7c4]"
           }`}>
             {notice.text}
           </div>
@@ -660,11 +653,11 @@ export default function LineupEditorPage() {
           <section className="panel overflow-hidden">
             <div className="flex items-center justify-between gap-4 border-b border-white/10 px-5 py-4">
               <div>
-                <p className="font-display text-[10px] tracking-[0.22em] text-[#8fa39a] uppercase">Starting XI</p>
-                <p className="font-display mt-1 text-2xl font-800 uppercase text-[#f2f7f4]">{club.name} <span className="text-[#b8ff3c]">{formation.name}</span></p>
+                <p className="font-display text-[10px] tracking-[0.22em] text-[#8d99a6] uppercase">Starting XI</p>
+                <p className="font-display mt-1 text-2xl font-800 uppercase text-[#f3f6f8]">{club.name} <span className="text-[#f5c86a]">{formation.name}</span></p>
               </div>
-              <div className="hidden items-center gap-4 text-[11px] tracking-[0.08em] text-[#8fa39a] uppercase sm:flex">
-                <span className="flex items-center gap-2"><span className="h-2 w-2 rounded-full bg-[#b8ff3c]" />Pitch</span>
+              <div className="hidden items-center gap-4 text-[11px] tracking-[0.08em] text-[#8d99a6] uppercase sm:flex">
+                <span className="flex items-center gap-2"><span className="h-2 w-2 rounded-full bg-[#f5c86a]" />Pitch</span>
                 <span className="flex items-center gap-2"><span className="h-2 w-2 rounded-full bg-[#e7c66a]" />GK</span>
               </div>
             </div>
@@ -728,28 +721,28 @@ export default function LineupEditorPage() {
                           aria-label={player ? `${player.name}, ${slotDef.position}` : `Empty ${slotDef.position} slot`}
                         >
                           <div className={`relative flex h-12 w-12 items-center justify-center rounded-full border-2 shadow-[0_8px_18px_rgba(0,0,0,0.4)] transition-all md:h-[54px] md:w-[54px] ${
-                            isSelected ? "scale-110 ring-2 ring-[#b8ff3c] ring-offset-2 ring-offset-[#196c3f]" : "hover:scale-105"
+                            isSelected ? "scale-110 ring-2 ring-[#f5c86a] ring-offset-2 ring-offset-[#196c3f]" : "hover:scale-105"
                           }`}
                             style={{
                               backgroundColor: isGK ? (club.secondaryColor || "#e7c66a") : club.primaryColor,
                               color: isGK ? (club.primaryColor || "#111") : club.secondaryColor,
-                              borderColor: isSelected ? "#b8ff3c" : "rgba(255,255,255,0.85)",
+                              borderColor: isSelected ? "#f5c86a" : "rgba(255,255,255,0.85)",
                             }}
                           >
                             <span className="font-display text-[13px] font-800 md:text-[15px]">{player ? player.ovr : "--"}</span>
                             <span className={`absolute -bottom-1 -right-1 flex h-5 min-w-5 items-center justify-center rounded-sm px-1 font-display text-[8px] font-800 tracking-[0.04em] ${
-                              isGK ? "bg-[#e7c66a] text-[#1a1a10]" : "bg-[#0f1a16] text-[#eef5f1]"
+                              isGK ? "bg-[#e7c66a] text-[#1a1a10]" : "bg-[#0f1a16] text-[#f3f6f8]"
                             }`} style={{ border: "1px solid rgba(255,255,255,0.25)" }}>
                               {slotDef.position}
                             </span>
                           </div>
                           <div className={`mt-2 min-w-[78px] max-w-[100px] rounded-sm px-1.5 py-1 text-center shadow-md backdrop-blur-[1px] ${
-                            isSelected ? "bg-[#b8ff3c] text-[#10210f]" : "bg-black/70 text-white"
+                            isSelected ? "bg-[#f5c86a] text-[#14110a]" : "bg-black/70 text-white"
                           }`}>
                             <p className="truncate text-[9px] font-800 uppercase tracking-[0.03em] md:text-[10px]">
                               {player ? player.lastName : "Empty"}
                             </p>
-                            <p className={`text-[8px] font-700 tracking-[0.08em] uppercase ${isSelected ? "text-[#173016]" : "text-[#d5e2da]"}`}>
+                            <p className={`text-[8px] font-700 tracking-[0.08em] uppercase ${isSelected ? "text-[#173016]" : "text-[#d5dde5]"}`}>
                               {player ? player.mainPosition : slotDef.position}
                             </p>
                           </div>
@@ -761,12 +754,12 @@ export default function LineupEditorPage() {
               </div>
 
               <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-white/8 pt-4">
-                <div className="flex flex-wrap gap-x-5 gap-y-2 text-[11px] tracking-[0.06em] text-[#8fa39a]">
-                  <span><span className="text-[#b8ff3c]">Click</span> select / swap</span>
-                  <span><span className="text-[#b8ff3c]">Drag</span> reposition</span>
-                  <span><span className="text-[#b8ff3c]">Bench</span> substitute</span>
+                <div className="flex flex-wrap gap-x-5 gap-y-2 text-[11px] tracking-[0.06em] text-[#8d99a6]">
+                  <span><span className="text-[#f5c86a]">Click</span> select / swap</span>
+                  <span><span className="text-[#f5c86a]">Drag</span> reposition</span>
+                  <span><span className="text-[#f5c86a]">Bench</span> substitute</span>
                 </div>
-                <p className="text-[11px] text-[#7f8f87]">Custom positions are saved with your lineup.</p>
+                <p className="text-[11px] text-[#7f8c98]">Custom positions are saved with your lineup.</p>
               </div>
             </div>
           </section>
@@ -777,10 +770,10 @@ export default function LineupEditorPage() {
             <div className="panel p-4 md:p-5">
               <div className="flex items-center justify-between gap-3 border-b border-white/10 pb-4">
                 <div>
-                  <p className="font-display text-[10px] tracking-[0.2em] text-[#8fa39a] uppercase">Substitutes / Bench</p>
-                  <p className="font-display mt-1 text-2xl font-800 uppercase text-[#f2f7f4]">{bench.length} players</p>
+                  <p className="font-display text-[10px] tracking-[0.2em] text-[#8d99a6] uppercase">Substitutes / Bench</p>
+                  <p className="font-display mt-1 text-2xl font-800 uppercase text-[#f3f6f8]">{bench.length} players</p>
                 </div>
-                <button className="text-[11px] font-semibold tracking-[0.08em] text-[#8fa39a] uppercase hover:text-[#b8ff3c]" onClick={autoFillBenchOrder} type="button">
+                <button className="text-[11px] font-semibold tracking-[0.08em] text-[#8d99a6] uppercase hover:text-[#f5c86a]" onClick={autoFillBenchOrder} type="button">
                   Sort bench
                 </button>
               </div>
@@ -797,22 +790,22 @@ export default function LineupEditorPage() {
                       onClick={() => handleBenchClick(b.slotIndex)}
                       className={`flex w-full items-center gap-3 border px-3 py-2.5 text-left transition-all ${
                         isSelected
-                          ? "border-[#b8ff3c]/50 bg-[#b8ff3c]/10"
+                          ? "border-[#f5c86a]/50 bg-[#f5c86a]/10"
                           : "border-white/8 bg-white/[0.02] hover:border-white/20 hover:bg-white/[0.04]"
                       }`}
                     >
                       <div className={`flex h-10 w-10 flex-none items-center justify-center font-display text-sm font-800 ${
-                        isGK ? "bg-[#e7c66a]/15 text-[#e7c66a]" : "bg-white/[0.06] text-[#eef5f1]"
+                        isGK ? "bg-[#e7c66a]/15 text-[#e7c66a]" : "bg-white/[0.06] text-[#f3f6f8]"
                       }`}>
                         {p.ovr}
                       </div>
                       <div className="min-w-0 flex-1">
-                        <p className="truncate text-sm font-semibold text-[#eef5f1]">{p.name}</p>
-                        <p className="text-[11px] tracking-[0.04em] text-[#8fa39a] uppercase">{p.mainPosition} · {p.secondaryPosition} · {p.nationality}</p>
+                        <p className="truncate text-sm font-semibold text-[#f3f6f8]">{p.name}</p>
+                        <p className="text-[11px] tracking-[0.04em] text-[#8d99a6] uppercase">{p.mainPosition} · {p.secondaryPosition} · {p.nationality}</p>
                       </div>
                       <div className="text-right">
-                        <p className="font-display text-[10px] tracking-[0.12em] text-[#7f8f87] uppercase">SUB</p>
-                        <p className="text-[11px] text-[#aab7b0]">Age {p.age}</p>
+                        <p className="font-display text-[10px] tracking-[0.12em] text-[#7f8c98] uppercase">SUB</p>
+                        <p className="text-[11px] text-[#aab6c1]">Age {p.age}</p>
                       </div>
                     </button>
                   );
@@ -823,22 +816,22 @@ export default function LineupEditorPage() {
             {/* Selected player */}
             <div className="panel p-4 md:p-5">
               <div className="border-b border-white/10 pb-4">
-                <p className="font-display text-[10px] tracking-[0.2em] text-[#8fa39a] uppercase">Player details</p>
+                <p className="font-display text-[10px] tracking-[0.2em] text-[#8d99a6] uppercase">Player details</p>
                 {selectedPlayer ? (
                   <div className="mt-3">
                     <div className="flex items-start justify-between gap-3">
                       <div>
-                        <p className="font-display text-2xl font-800 uppercase text-[#f2f7f4]">{selectedPlayer.name}</p>
-                        <p className="mt-1 text-sm text-[#93a39a]">{selectedPlayer.nationality} · Age {selectedPlayer.age}</p>
+                        <p className="font-display text-2xl font-800 uppercase text-[#f3f6f8]">{selectedPlayer.name}</p>
+                        <p className="mt-1 text-sm text-[#98a6b3]">{selectedPlayer.nationality} · Age {selectedPlayer.age}</p>
                       </div>
-                      <div className="border border-[#b8ff3c]/25 bg-[#b8ff3c]/10 px-3 py-2 text-center">
+                      <div className="border border-[#f5c86a]/25 bg-[#f5c86a]/10 px-3 py-2 text-center">
                         <p className="font-display text-[10px] tracking-[0.16em] text-[#9fb59e] uppercase">OVR</p>
-                        <p className="font-display text-2xl font-800 text-[#b8ff3c]">{selectedPlayer.ovr}</p>
+                        <p className="font-display text-2xl font-800 text-[#f5c86a]">{selectedPlayer.ovr}</p>
                       </div>
                     </div>
                     <div className="mt-4 grid grid-cols-2 gap-2 text-sm">
-                      <div className="border border-white/8 bg-black/15 px-3 py-2"><span className="text-[#8fa39a]">Main:</span> <span className="text-[#eef5f1]">{selectedPlayer.mainPosition}</span></div>
-                      <div className="border border-white/8 bg-black/15 px-3 py-2"><span className="text-[#8fa39a]">Alt:</span> <span className="text-[#eef5f1]">{selectedPlayer.secondaryPosition}</span></div>
+                      <div className="border border-white/8 bg-black/15 px-3 py-2"><span className="text-[#8d99a6]">Main:</span> <span className="text-[#f3f6f8]">{selectedPlayer.mainPosition}</span></div>
+                      <div className="border border-white/8 bg-black/15 px-3 py-2"><span className="text-[#8d99a6]">Alt:</span> <span className="text-[#f3f6f8]">{selectedPlayer.secondaryPosition}</span></div>
                     </div>
                     <div className="mt-4 grid grid-cols-2 gap-x-4 gap-y-3 text-[12px]">
                       <Attr label="PAC" value={selectedPlayer.pace} />
@@ -848,20 +841,20 @@ export default function LineupEditorPage() {
                       <Attr label="DEF" value={selectedPlayer.defending} />
                       <Attr label="PHY" value={selectedPlayer.physical} />
                     </div>
-                    <p className="mt-4 text-[12px] leading-6 text-[#8fa39a]">
+                    <p className="mt-4 text-[12px] leading-6 text-[#8d99a6]">
                       Select another player or pitch slot to swap this player.
                     </p>
                   </div>
                 ) : (
-                  <p className="mt-3 text-sm leading-6 text-[#93a39a]">
+                  <p className="mt-3 text-sm leading-6 text-[#98a6b3]">
                     Select a player on the pitch or bench to view details and make substitutions.
                   </p>
                 )}
               </div>
 
               <div className="mt-4">
-                <p className="font-display text-[10px] tracking-[0.2em] text-[#8fa39a] uppercase">Lineup rules</p>
-                <ul className="mt-3 space-y-2 text-[12px] leading-5 text-[#aab7b0]">
+                <p className="font-display text-[10px] tracking-[0.2em] text-[#8d99a6] uppercase">Lineup rules</p>
+                <ul className="mt-3 space-y-2 text-[12px] leading-5 text-[#aab6c1]">
                   <li>• Exactly 11 starters and 14 bench players.</li>
                   <li>• Only one goalkeeper can be in the starting XI.</li>
                   <li>• The GK slot must be occupied by a goalkeeper.</li>
@@ -873,7 +866,7 @@ export default function LineupEditorPage() {
           </section>
         </div>
       </div>
-    </main>
+    </AppShell>
   );
 }
 
@@ -881,11 +874,11 @@ function Attr({ label, value }: { label: string; value: number }) {
   return (
     <div>
       <div className="mb-1 flex items-center justify-between">
-        <span className="font-display text-[10px] tracking-[0.14em] text-[#8fa39a] uppercase">{label}</span>
-        <span className="font-display text-sm font-700 text-[#eef5f1]">{value}</span>
+        <span className="font-display text-[10px] tracking-[0.14em] text-[#8d99a6] uppercase">{label}</span>
+        <span className="font-display text-sm font-700 text-[#f3f6f8]">{value}</span>
       </div>
       <div className="h-1.5 bg-white/8">
-        <div className="h-full bg-[#b8ff3c]" style={{ width: `${Math.min(100, Math.max(0, value))}%` }} />
+        <div className="h-full bg-[#f5c86a]" style={{ width: `${Math.min(100, Math.max(0, value))}%` }} />
       </div>
     </div>
   );

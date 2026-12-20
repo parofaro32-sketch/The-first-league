@@ -1,15 +1,15 @@
 import type { Metadata } from "next";
-import { Barlow_Condensed, DM_Sans } from "next/font/google";
+import { Oswald, Outfit } from "next/font/google";
 import "./globals.css";
 
-const display = Barlow_Condensed({
+const display = Oswald({
   subsets: ["latin"],
-  weight: ["500", "600", "700", "800", "900"],
+  weight: ["500", "600", "700"],
   variable: "--font-display",
   display: "swap",
 });
 
-const body = DM_Sans({
+const body = Outfit({
   subsets: ["latin"],
   weight: ["400", "500", "600", "700"],
   variable: "--font-body",
@@ -18,7 +18,7 @@ const body = DM_Sans({
 
 export const metadata: Metadata = {
   title: "Pitch Dominion — Football Manager",
-  description: "An online football management game. Build your club, set your tactics, dominate the league.",
+  description: "A premium online football management game. Build your club, set tactics, scout talent and compete.",
 };
 
 export default function RootLayout({

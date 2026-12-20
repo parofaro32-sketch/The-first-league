@@ -433,3 +433,146 @@ export function squadAverage(players: GeneratedPlayer[]): number {
   const total = players.reduce((s, p) => s + p.ovr, 0);
   return Math.round((total / players.length) * 10) / 10;
 }
+
+
+export interface GeneratedFreeAgent {
+  firstName: string;
+  lastName: string;
+  age: number;
+  nationality: string;
+  ovr: number;
+  potential: number;
+  mainPosition: Position;
+  secondaryPosition: Position;
+  pace: number;
+  shooting: number;
+  passing: number;
+  dribbling: number;
+  defending: number;
+  physical: number;
+  goalkeeping: number;
+}
+
+const FREE_AGENT_POSITION_TEMPLATE: Position[] = [
+  "GK","GK","GK","GK",
+  "CB","CB","CB","CB","CB","CB",
+  "LB","LB","LB","LB",
+  "RB","RB","RB","RB",
+  "CDM","CDM","CDM","CDM",
+  "CM","CM","CM","CM","CM","CM",
+  "CAM","CAM","CAM","CAM",
+  "LW","LW","LW","LW","LW",
+  "RW","RW","RW","RW","RW",
+  "ST","ST","ST","ST","ST","ST","ST","ST",
+];
+
+const FREE_AGENT_OVR_TIERS: Array<{ min: number; max: number }> = [
+  {min:50,max:55},{min:50,max:55},{min:51,max:55},{min:52,max:56},{min:53,max:57},
+  {min:56,max:60},{min:56,max:60},{min:57,max:61},{min:58,max:62},{min:58,max:62},{min:59,max:63},{min:60,max:64},
+  {min:61,max:65},{min:61,max:65},{min:62,max:66},{min:63,max:66},{min:63,max:67},{min:64,max:67},{min:64,max:68},{min:65,max:69},
+  {min:66,max:70},{min:66,max:70},{min:67,max:70},{min:67,max:71},{min:68,max:72},{min:69,max:72},{min:69,max:73},{min:70,max:74},
+  {min:71,max:75},{min:71,max:75},{min:72,max:75},{min:72,max:76},{min:73,max:76},{min:73,max:77},{min:74,max:78},{min:75,max:79},
+  {min:76,max:80},{min:76,max:80},{min:77,max:80},{min:77,max:81},{min:78,max:81},{min:79,max:82},{min:80,max:83},
+  {min:81,max:83},{min:81,max:83},{min:82,max:84},{min:82,max:84},{min:83,max:85},
+  {min:84,max:85},{min:84,max:85},
+];
+
+function buildAttributesForPosition(rng: () => number, main: Position, ovr: number) {
+  if (main === "GK") {
+    return {
+      pace: attrFor(rng, ovr, -18),
+      shooting: attrFor(rng, ovr, -28),
+      passing: attrFor(rng, ovr, -8),
+      dribbling: attrFor(rng, ovr, -16),
+      defending: attrFor(rng, ovr, -10),
+      physical: attrFor(rng, ovr, -2),
+      goalkeeping: clamp(ovr + int(rng, -2, 4), 45, 92),
+    };
+  }
+
+  const profiles: Record<Exclude<Position, "GK">, { pace: number; shooting: number; passing: number; dribbling: number; defending: number; physical: number }> = {
+    LB: { pace: 6, shooting: -2, passing: 2, dribbling: 2, defending: 4, physical: 1 },
+    RB: { pace: 6, shooting: -2, passing: 2, dribbling: 2, defending: 4, physical: 1 },
+    CB: { pace: -4, shooting: -10, passing: -1, dribbling: -6, defending: 8, physical: 7 },
+    CDM: { pace: -1, shooting: -2, passing: 4, dribbling: 0, defending: 6, physical: 4 },
+    CM: { pace: 0, shooting: 0, passing: 6, dribbling: 2, defending: 1, physical: 1 },
+    CAM: { pace: 2, shooting: 4, passing: 7, dribbling: 6, defending: -8, physical: -2 },
+    LW: { pace: 7, shooting: 4, passing: 2, dribbling: 7, defending: -10, physical: -2 },
+    RW: { pace: 7, shooting: 4, passing: 2, dribbling: 7, defending: -10, physical: -2 },
+    ST: { pace: 4, shooting: 8, passing: -1, dribbling: 3, defending: -12, physical: 3 },
+  };
+
+  const p = profiles[main];
+  return {
+    pace: attrFor(rng, ovr, p.pace),
+    shooting: attrFor(rng, ovr, p.shooting),
+    passing: attrFor(rng, ovr, p.passing),
+    dribbling: attrFor(rng, ovr, p.dribbling),
+    defending: attrFor(rng, ovr, p.defending),
+    physical: attrFor(rng, ovr, p.physical),
+    goalkeeping: clamp(int(rng, 8, 22) + Math.floor(ovr * 0.05), 5, 35),
+  };
+}
+
+function derivePotentialValue(ovr: number, age: number, rng: () => number): number {
+  const ageBonus = Math.max(0, 27 - age) * (1.0 + rng() * 0.8);
+  const variance = int(rng, -1, 4);
+  const raw = Math.round(ovr + ageBonus + variance);
+  return Math.max(ovr, Math.min(92, raw));
+}
+
+export function generateFreeAgentsForServer(serverName: string, serverIndex: number): GeneratedFreeAgent[] {
+  const rng = mulberry32(hashString(`free-agents-v1-${serverName}-${serverIndex}`));
+  const positions = shuffle(rng, [...FREE_AGENT_POSITION_TEMPLATE]);
+  const tiers = shuffle(rng, [...FREE_AGENT_OVR_TIERS]);
+
+  const agents: GeneratedFreeAgent[] = [];
+  const usedNames = new Set<string>();
+
+  for (let i = 0; i < 50; i++) {
+    const mainPosition = positions[i % positions.length];
+    const tier = tiers[i % tiers.length];
+    const ovr = clamp(int(rng, tier.min, tier.max), 50, 85);
+
+    // Age distribution: some young prospects, many prime, some veterans
+    const ageRoll = rng();
+    let age: number;
+    if (ageRoll < 0.18) age = int(rng, 18, 21);
+    else if (ageRoll < 0.45) age = int(rng, 22, 26);
+    else if (ageRoll < 0.75) age = int(rng, 27, 31);
+    else age = int(rng, 32, 36);
+
+    let firstName = pick(rng, FIRST_NAMES);
+    let lastName = pick(rng, LAST_NAMES);
+    let key = `${firstName}-${lastName}-${mainPosition}`;
+    let guard = 0;
+    while (usedNames.has(key) && guard < 50) {
+      firstName = pick(rng, FIRST_NAMES);
+      lastName = pick(rng, LAST_NAMES);
+      key = `${firstName}-${lastName}-${mainPosition}-${guard}`;
+      guard++;
+    }
+    usedNames.add(key);
+
+    const attrs = buildAttributesForPosition(rng, mainPosition, ovr);
+    agents.push({
+      firstName,
+      lastName,
+      age,
+      nationality: pick(rng, NATIONALITIES),
+      ovr,
+      potential: derivePotentialValue(ovr, age, rng),
+      mainPosition,
+      secondaryPosition: normalizeSecondary(mainPosition, rng),
+      pace: attrs.pace,
+      shooting: attrs.shooting,
+      passing: attrs.passing,
+      dribbling: attrs.dribbling,
+      defending: attrs.defending,
+      physical: attrs.physical,
+      goalkeeping: attrs.goalkeeping,
+    });
+  }
+
+  return agents;
+}

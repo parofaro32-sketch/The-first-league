@@ -47,6 +47,27 @@ export async function GET() {
 
     const club = ownership.club;
     const playerIds = new Set(club.players.map((p) => p.id));
+    const slots = (lineup?.slots ?? [])
+      .filter((s) => playerIds.has(s.playerId))
+      .map((s) => ({
+        playerId: s.playerId,
+        slotType: s.slotType as "STARTER" | "BENCH",
+        slotIndex: s.slotIndex,
+        position: s.position,
+        customX: s.customX,
+        customY: s.customY,
+      }));
+
+    // Append any newly-acquired squad players missing from saved lineup slots.
+    const slottedIds = new Set(slots.map((s) => s.playerId));
+    const missing = club.players.filter((p) => !slottedIds.has(p.id));
+    if (missing.length > 0) {
+      const maxBench = slots.filter((s) => s.slotType === "BENCH").reduce((m, s) => Math.max(m, s.slotIndex), -1);
+      missing.forEach((p, i) => {
+        slots.push({ playerId: p.id, slotType: "BENCH", slotIndex: maxBench + 1 + i, position: p.mainPosition, customX: null, customY: null });
+      });
+    }
+
     return NextResponse.json({
       user: { id: user.id, username: user.username, managerName: user.managerName || user.username || user.email?.split('@')[0] || 'Manager' },
       club: {
@@ -83,18 +104,9 @@ export async function GET() {
         ? {
             formation: lineup.formation,
             updatedAt: lineup.updatedAt,
-            slots: lineup.slots
-              .filter((s) => playerIds.has(s.playerId))
-              .map((s) => ({
-                playerId: s.playerId,
-                slotType: s.slotType,
-                slotIndex: s.slotIndex,
-                position: s.position,
-                customX: s.customX,
-                customY: s.customY,
-              })),
+            slots,
           }
-        : null,
+        : { formation: "4-3-3", updatedAt: new Date().toISOString(), slots },
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);

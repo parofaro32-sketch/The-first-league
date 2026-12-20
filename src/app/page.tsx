@@ -4,12 +4,12 @@ import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 
 const TIPS = [
-  "Scouting report: balanced squads win long seasons.",
-  "Set your formation before kickoff — tactics shape every match.",
-  "A strong spine matters: goalkeeper, centre-back, midfielder, striker.",
-  "Check your bench. The right substitute can change everything.",
-  "Every server runs its own independent league world.",
-  "Claim your club wisely — one manager, one club.",
+  "Build the spine first: a keeper, a leader, a creator, a finisher.",
+  "Scout before you spend. The best deals are the ones you understand.",
+  "Free agents can change a season when the budget is tight.",
+  "A clear tactical identity beats a random collection of talent.",
+  "Protect your budget. Every signing bonus matters.",
+  "The transfer market never sleeps in a live server.",
 ];
 
 type BootState = {
@@ -23,9 +23,9 @@ type BootState = {
 export default function BootPage() {
   const router = useRouter();
   const [state, setState] = useState<BootState>({
-    progress: 8,
+    progress: 6,
     tipIndex: 0,
-    message: "Initializing match engine...",
+    message: "Booting match systems...",
     done: false,
     error: null,
   });
@@ -35,7 +35,7 @@ export default function BootPage() {
   useEffect(() => {
     const tipTimer = setInterval(() => {
       setState((s) => ({ ...s, tipIndex: (s.tipIndex + 1) % tips.length }));
-    }, 2200);
+    }, 2600);
     return () => clearInterval(tipTimer);
   }, [tips.length]);
 
@@ -48,13 +48,10 @@ export default function BootPage() {
           const res = await fetch("/api/auth/me", { cache: "no-store" });
           const data = await res.json().catch(() => ({}));
           if (res.ok) return data;
-          // 5xx = transient (DB cold start / connection issue) — retry.
           if (res.status >= 500 && attempt < 3) {
             await new Promise((r) => setTimeout(r, 700 * (attempt + 1)));
             continue;
           }
-          // 200 with no user is the only definitive "not logged in" case.
-          // Anything else: retry a couple of times then fall back.
           if (attempt < 3) {
             await new Promise((r) => setTimeout(r, 700 * (attempt + 1)));
             continue;
@@ -72,7 +69,7 @@ export default function BootPage() {
     }
 
     async function boot() {
-      const minDelay = new Promise((r) => setTimeout(r, 1800));
+      const minDelay = new Promise((r) => setTimeout(r, 2200));
       try {
         setState((s) => (s.done ? s : { ...s, progress: 18, message: "Connecting to league servers..." }));
 
@@ -87,7 +84,7 @@ export default function BootPage() {
               const detail = typeof data.detail === "string" && data.detail ? ` (${data.detail})` : "";
               throw new Error(base + detail);
             }
-            if (!cancelled) setState((s) => (s.done ? s : { ...s, progress: Math.max(s.progress, 62), message: "Loading club databases..." }));
+            if (!cancelled) setState((s) => (s.done ? s : { ...s, progress: Math.max(s.progress, 62), message: "Loading clubs, squads and markets..." }));
             return data;
           } catch (err) {
             if (err instanceof DOMException && err.name === "AbortError") {
@@ -101,32 +98,23 @@ export default function BootPage() {
 
         const mePromise = (async () => {
           const data = await fetchMeWithRetry();
-          if (!cancelled) setState((s) => (s.done ? s : { ...s, progress: Math.max(s.progress, 84), message: "Restoring manager session..." }));
+          if (!cancelled) setState((s) => (s.done ? s : { ...s, progress: Math.max(s.progress, 84), message: "Restoring manager profile..." }));
           return data;
         })();
 
         const [_, meData] = await Promise.all([bootstrapPromise, mePromise, minDelay]);
 
         if (cancelled) return;
-
-        // If auth check was transiently unavailable, do not guess logged-out.
-        // Send to menu (which will recheck) rather than forcing a login loop.
         const hasUser = !!meData?.user;
         const hasClub = !!meData?.user?.club;
 
         setState((s) => ({ ...s, progress: 100, message: "Welcome to Pitch Dominion.", done: true, error: null }));
 
-        // Smooth handoff into the game.
         setTimeout(() => {
           if (cancelled) return;
-          if (hasUser && hasClub) {
-            router.replace("/dashboard");
-          } else {
-            // Always go to menu; menu handles both logged-in-no-club and logged-out states
-            // without falsely clearing an existing session.
-            router.replace("/menu");
-          }
-        }, 700);
+          if (hasUser && hasClub) router.replace("/dashboard");
+          else router.replace("/menu");
+        }, 800);
       } catch (err) {
         if (cancelled) return;
         const message = err instanceof Error ? err.message : "Something went wrong while loading the game.";
@@ -135,107 +123,114 @@ export default function BootPage() {
     }
 
     boot();
-    return () => {
-      cancelled = true;
-    };
+    return () => { cancelled = true; };
   }, [router]);
 
   return (
-    <main className="relative min-h-screen overflow-hidden bg-[#070b09] text-white">
-      {/* Background layers */}
+    <main className="relative min-h-screen overflow-hidden bg-[#07090d] text-white">
+      {/* Stadium atmosphere */}
       <div className="absolute inset-0">
-        <div className="absolute inset-0 bg-[radial-gradient(ellipse_900px_500px_at_70%_20%,rgba(184,255,60,0.13),transparent_60%),radial-gradient(ellipse_700px_500px_at_20%_80%,rgba(31,122,69,0.22),transparent_60%),linear-gradient(180deg,#0a120e_0%,#060a08_100%)]" />
-        <div className="absolute inset-0 opacity-[0.07]" style={{
-          backgroundImage: `linear-gradient(rgba(255,255,255,0.08) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,0.08) 1px, transparent 1px)`,
-          backgroundSize: "80px 80px",
-        }} />
+        <div className="absolute inset-0 bg-[radial-gradient(ellipse_1200px_600px_at_50%_-5%,rgba(245,200,106,0.16),transparent_55%),radial-gradient(ellipse_900px_500px_at_15%_85%,rgba(126,230,195,0.10),transparent_60%),linear-gradient(180deg,#0b1118_0%,#080b10_45%,#050709_100%)]" />
+        {/* Floodlight beams */}
+        <div className="absolute left-[12%] top-[-10%] h-[70vh] w-[220px] rotate-[18deg] bg-gradient-to-b from-[rgba(245,200,106,0.13)] to-transparent blur-2xl" />
+        <div className="absolute right-[12%] top-[-10%] h-[70vh] w-[220px] -rotate-[18deg] bg-gradient-to-b from-[rgba(245,200,106,0.13)] to-transparent blur-2xl" />
+        <div className="absolute left-1/2 top-[-8%] h-[55vh] w-[320px] -translate-x-1/2 bg-gradient-to-b from-[rgba(255,255,255,0.06)] to-transparent blur-3xl" />
         {/* Pitch silhouette */}
-        <div className="absolute left-1/2 top-1/2 h-[620px] w-[920px] -translate-x-1/2 -translate-y-1/2 rounded-[4px] border border-white/5 opacity-30">
-          <div className="absolute left-1/2 top-0 h-full w-px -translate-x-1/2 bg-white/10" />
-          <div className="absolute left-1/2 top-1/2 h-44 w-44 -translate-x-1/2 -translate-y-1/2 rounded-full border border-white/10" />
-          <div className="absolute left-1/2 top-0 h-24 w-72 -translate-x-1/2 border-x border-b border-white/10" />
-          <div className="absolute bottom-0 left-1/2 h-24 w-72 -translate-x-1/2 border-x border-t border-white/10" />
+        <div className="absolute bottom-[-8%] left-1/2 h-[52vh] w-[min(1200px,140vw)] -translate-x-1/2 rounded-[100%] border border-white/[0.06] bg-[radial-gradient(ellipse_at_center,rgba(34,120,72,0.22),rgba(10,40,24,0.08)_55%,transparent_72%)]" />
+        <div className="absolute bottom-[8%] left-1/2 h-[34vh] w-[min(760px,95vw)] -translate-x-1/2 border border-white/[0.07]">
+          <div className="absolute left-1/2 top-0 h-full w-px -translate-x-1/2 bg-white/[0.07]" />
+          <div className="absolute left-1/2 top-1/2 h-28 w-28 -translate-x-1/2 -translate-y-1/2 rounded-full border border-white/[0.07]" />
+          <div className="absolute left-1/2 top-0 h-14 w-56 -translate-x-1/2 border-x border-b border-white/[0.07]" />
+          <div className="absolute bottom-0 left-1/2 h-14 w-56 -translate-x-1/2 border-x border-t border-white/[0.07]" />
         </div>
-        <div className="absolute bottom-0 left-0 right-0 h-56 bg-gradient-to-t from-[#060a08] to-transparent" />
+        {/* Subtle moving glow */}
+        <div className="absolute left-1/2 top-[28%] h-[280px] w-[280px] -translate-x-1/2 rounded-full bg-[rgba(245,200,106,0.07)] blur-3xl animate-pulse" />
+        {/* Grain */}
+        <div className="absolute inset-0 opacity-[0.03]" style={{ backgroundImage: "url('data:image/svg+xml,%3Csvg viewBox=%220 0 200 200%22 xmlns=%22http://www.w3.org/2000/svg%22%3E%3Cfilter id=%22n%22%3E%3CfeTurbulence type=%22fractalNoise%22 baseFrequency=%220.9%22 numOctaves=%224%22 stitchTiles=%22stitch%22/%3E%3C/filter%3E%3Crect width=%22100%25%22 height=%22100%25%22 filter=%22url(%23n)%22/%3E%3C/svg%3E')" }} />
+        <div className="absolute bottom-0 left-0 right-0 h-56 bg-gradient-to-t from-[#050709] to-transparent" />
       </div>
 
-      <div className="relative z-10 flex min-h-screen flex-col items-center justify-between px-6 py-10 md:px-10 md:py-14">
+      <div className="relative z-10 flex min-h-screen flex-col justify-between px-6 py-8 md:px-10 md:py-10">
         {/* Top bar */}
-        <div className="flex w-full max-w-6xl items-center justify-between text-[11px] font-semibold tracking-[0.28em] text-[#8fa39a] uppercase">
-          <span>Season 1 / Phase 1</span>
-          <span className="hidden sm:inline">Online Football Management</span>
-          <span>Build 1.0</span>
+        <div className="mx-auto flex w-full max-w-7xl items-center justify-between text-[10px] font-semibold tracking-[0.28em] text-[#8d99a6] uppercase">
+          <div className="flex items-center gap-3">
+            <span className="inline-block h-1.5 w-1.5 rounded-full bg-[#f5c86a] animate-pulse" />
+            <span>Matchday Systems</span>
+          </div>
+          <span className="hidden sm:inline">Football Management Simulation</span>
+          <span>Build 2.0</span>
         </div>
 
-        {/* Center brand */}
-        <div className="flex w-full max-w-4xl flex-1 flex-col items-center justify-center py-10 text-center">
-          <div className="fade-in mb-8 flex items-center gap-4">
-            <div className="h-px w-12 bg-[#b8ff3c]/50 md:w-24" />
-            <div className="flex h-16 w-16 items-center justify-center rounded-sm border border-[#b8ff3c]/40 bg-[#b8ff3c]/10 shadow-[0_0_40px_rgba(184,255,60,0.12)]">
-              <svg width="34" height="34" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                <path d="M12 2L20 6V12C20 17 16.5 20.5 12 22C7.5 20.5 4 17 4 12V6L12 2Z" stroke="#B8FF3C" strokeWidth="1.4" />
-                <path d="M12 7V12L15.5 14" stroke="#B8FF3C" strokeWidth="1.4" strokeLinecap="square" />
-                <path d="M8.2 9.2L12 7L15.8 9.2L14.4 13.2H9.6L8.2 9.2Z" stroke="#B8FF3C" strokeWidth="1.1" />
+        {/* Center */}
+        <div className="mx-auto flex w-full max-w-5xl flex-1 flex-col items-center justify-center py-10 text-center">
+          <div className="anim-rise mb-8">
+            <div className="mx-auto flex h-20 w-20 items-center justify-center rounded-2xl border border-[#f5c86a]/35 bg-[linear-gradient(180deg,rgba(245,200,106,0.20),rgba(245,200,106,0.04))] shadow-[0_0_0_1px_rgba(245,200,106,0.1),0_20px_60px_rgba(0,0,0,0.35)]">
+              <svg width="40" height="40" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                <path d="M12 2L20 6V12C20 17 16.5 20.5 12 22C7.5 20.5 4 17 4 12V6L12 2Z" stroke="#F5C86A" strokeWidth="1.4" />
+                <path d="M8.2 9.2L12 7L15.8 9.2L14.4 13.2H9.6L8.2 9.2Z" stroke="#F5C86A" strokeWidth="1.1" />
+                <path d="M12 13.2V16.2" stroke="#F5C86A" strokeWidth="1.1" />
               </svg>
             </div>
-            <div className="h-px w-12 bg-[#b8ff3c]/50 md:w-24" />
           </div>
 
-          <p className="font-display fade-in mb-3 text-sm font-semibold tracking-[0.45em] text-[#b8ff3c] uppercase [animation-delay:80ms]">
-            The Football Management Experience
-          </p>
-          <h1 className="font-display fade-in text-[4.5rem] leading-[0.86] font-900 tracking-[0.02em] uppercase sm:text-[6.5rem] md:text-[8rem] [animation-delay:120ms]">
-            <span className="block text-[#f2f7f4]">Pitch</span>
-            <span className="block text-[#b8ff3c]">Dominion</span>
-          </h1>
-          <p className="fade-in mt-6 max-w-xl text-sm leading-7 tracking-[0.04em] text-[#9aaaa1] md:text-base [animation-delay:180ms]">
-            Take control. Build your squad. Define your tactics.
-            <span className="hidden sm:inline"> Your club&apos;s story starts now.</span>
+          <p className="font-display anim-rise text-[12px] font-700 tracking-[0.42em] text-[#f5c86a] uppercase [animation-delay:80ms]">
+            The Football Manager Experience
           </p>
 
-          {/* Loading block */}
-          <div className="fade-in mt-14 w-full max-w-xl [animation-delay:240ms]">
-            <div className="mb-3 flex items-end justify-between gap-4">
-              <span className="font-display text-[13px] font-semibold tracking-[0.22em] text-[#d6e2db] uppercase">
-                {state.error ? "Error" : state.message}
-              </span>
-              <span className="font-display text-2xl font-700 tabular-nums text-[#b8ff3c]">
-                {Math.round(state.progress)}%
-              </span>
+          <h1 className="font-display anim-rise mt-5 text-[4.5rem] leading-[0.84] font-700 tracking-[0.01em] uppercase sm:text-[7rem] md:text-[8.5rem] [animation-delay:140ms]">
+            <span className="block text-[#f3f6f8]">Pitch</span>
+            <span className="block bg-[linear-gradient(180deg,#f9de96_0%,#f0be58_100%)] bg-clip-text text-transparent">Dominion</span>
+          </h1>
+
+          <p className="anim-rise mt-7 max-w-2xl text-sm leading-7 tracking-[0.01em] text-[#9aa7b3] md:text-base [animation-delay:200ms]">
+            Take the dugout. Build a squad. Control every decision from the training ground to the transfer table.
+          </p>
+
+          <div className="anim-rise mt-14 w-full max-w-2xl [animation-delay:260ms]">
+            <div className="mb-4 flex items-end justify-between gap-4">
+              <div className="text-left">
+                <p className="font-display text-[11px] font-700 tracking-[0.24em] text-[#8d99a6] uppercase">Status</p>
+                <p className="mt-1 font-display text-xl font-600 tracking-[0.03em] text-[#eef3f7] uppercase">
+                  {state.error ? "Initialization error" : state.message}
+                </p>
+              </div>
+              <div className="text-right">
+                <p className="font-display text-[11px] font-700 tracking-[0.24em] text-[#8d99a6] uppercase">Progress</p>
+                <p className="mt-1 font-display text-3xl font-700 tabular-nums text-[#f5c86a]">{Math.round(state.progress)}%</p>
+              </div>
             </div>
-            <div className="h-[3px] w-full overflow-hidden rounded-full bg-white/10">
+
+            <div className="h-[4px] w-full overflow-hidden rounded-full bg-white/10">
               <div
-                className="h-full rounded-full bg-[#b8ff3c] shadow-[0_0_18px_rgba(184,255,60,0.7)] transition-all duration-500 ease-out"
+                className="h-full rounded-full bg-[linear-gradient(90deg,#d6a94a_0%,#f5d37a_50%,#f0be58_100%)] shadow-[0_0_24px_rgba(245,200,106,0.55)] transition-all duration-500 ease-out"
                 style={{ width: `${state.progress}%` }}
               />
             </div>
-            <div className="mt-5 flex min-h-[48px] items-start justify-center">
+
+            <div className="mt-6 min-h-[56px]">
               {state.error ? (
-                <div className="text-center">
-                  <p className="text-sm text-[#ff8a82]">{state.error}</p>
-                  <button
-                    className="btn-secondary mt-4 px-5 py-2 text-sm"
-                    onClick={() => window.location.reload()}
-                  >
+                <div className="rounded-lg border border-[#ff6f6a]/25 bg-[#ff6f6a]/[0.06] p-4 text-center">
+                  <p className="text-sm text-[#ffb2ae]">{state.error}</p>
+                  <button className="btn-secondary mt-4 px-5 py-2 text-sm" onClick={() => window.location.reload()}>
                     Retry
                   </button>
                 </div>
               ) : (
-                <p className="max-w-md text-center text-[13px] leading-6 text-[#8fa39a] transition-opacity duration-300">
-                  <span className="mr-2 text-[#b8ff3c]">●</span>
-                  {tips[state.tipIndex]}
-                </p>
+                <div className="flex items-start justify-center gap-3 text-center">
+                  <span className="mt-1 inline-block h-1.5 w-1.5 flex-none rounded-full bg-[#f5c86a]" />
+                  <p className="max-w-xl text-[13px] leading-6 text-[#8d99a6]">{tips[state.tipIndex]}</p>
+                </div>
               )}
             </div>
           </div>
         </div>
 
-        {/* Footer */}
-        <div className="flex w-full max-w-6xl items-end justify-between gap-4 border-t border-white/8 pt-5 text-[10px] tracking-[0.2em] text-[#6e7f77] uppercase">
+        {/* Bottom */}
+        <div className="mx-auto flex w-full max-w-7xl items-end justify-between gap-4 border-t border-white/8 pt-5 text-[10px] tracking-[0.2em] text-[#6e7b87] uppercase">
           <span>© 2026 Pitch Dominion</span>
-          <span className="hidden text-center sm:block">A persistent online football world</span>
+          <span className="hidden text-center sm:block">Live leagues. Real managers. Your club.</span>
           <span className="flex items-center gap-2">
-            <span className={`inline-block h-1.5 w-1.5 rounded-full ${state.done ? "bg-[#b8ff3c]" : "bg-[#b8ff3c] animate-pulse"}`} />
+            <span className={`inline-block h-1.5 w-1.5 rounded-full ${state.done ? "bg-[#7ee6c3]" : "bg-[#f5c86a] animate-pulse"}`} />
             {state.done ? "Ready" : "Loading"}
           </span>
         </div>

@@ -169,46 +169,46 @@ export default function ServerClubsPage() {
   }
 
   return (
-    <main className="page-shell min-h-screen">
+    <main className="min-h-screen bg-[#090c10] text-[#f3f6f8] px-5 py-6 md:px-8">
       <div className="mx-auto max-w-7xl">
         <header className="flex flex-col gap-5 border-b border-white/10 pb-6 md:flex-row md:items-end md:justify-between">
           <div>
-            <button onClick={() => router.push("/servers")} className="font-display mb-4 inline-flex items-center gap-2 text-[12px] font-semibold tracking-[0.18em] text-[#8fa39a] uppercase hover:text-white">
+            <button onClick={() => router.push("/servers")} className="font-display mb-4 inline-flex items-center gap-2 text-[12px] font-semibold tracking-[0.18em] text-[#8d99a6] uppercase hover:text-white">
               <span aria-hidden="true">←</span> Back to servers
             </button>
-            <p className="font-display text-[12px] font-semibold tracking-[0.32em] text-[#b8ff3c] uppercase">Club Selection</p>
-            <h1 className="font-display mt-2 text-5xl font-800 uppercase tracking-[0.02em] text-[#f2f7f4] sm:text-6xl">
+            <p className="font-display text-[12px] font-semibold tracking-[0.32em] text-[#f5c86a] uppercase">Club Selection</p>
+            <h1 className="font-display mt-2 text-5xl font-700 uppercase tracking-[0.02em] text-[#f3f6f8] sm:text-6xl">
               {server ? server.name : "Server"}
             </h1>
-            <p className="mt-3 max-w-2xl text-sm leading-7 text-[#98a8a0]">
+            <p className="mt-3 max-w-2xl text-sm leading-7 text-[#98a6b3]">
               Choose one club to manage in this server. Each club has its own identity and a 25-player squad ready for tactics.
             </p>
           </div>
           {server && (
-            <div className="panel flex flex-wrap items-center gap-6 px-5 py-4">
+            <div className="panel flex flex-wrap items-center gap-6 rounded-xl px-5 py-4">
               <div>
-                <p className="font-display text-[10px] tracking-[0.2em] text-[#8fa39a] uppercase">Available</p>
-                <p className="font-display text-2xl font-800 text-[#b8ff3c]">{server.availableClubs}</p>
+                <p className="font-display text-[10px] tracking-[0.2em] text-[#8d99a6] uppercase">Available</p>
+                <p className="font-display text-2xl font-700 text-[#f5c86a]">{server.availableClubs}</p>
               </div>
               <div className="h-10 w-px bg-white/10" />
               <div>
-                <p className="font-display text-[10px] tracking-[0.2em] text-[#8fa39a] uppercase">Occupied</p>
-                <p className="font-display text-2xl font-800 text-[#f2f7f4]">{server.occupiedClubs}</p>
+                <p className="font-display text-[10px] tracking-[0.2em] text-[#8d99a6] uppercase">Occupied</p>
+                <p className="font-display text-2xl font-700 text-[#f3f6f8]">{server.occupiedClubs}</p>
               </div>
               <div className="h-10 w-px bg-white/10" />
               <div>
-                <p className="font-display text-[10px] tracking-[0.2em] text-[#8fa39a] uppercase">Total</p>
-                <p className="font-display text-2xl font-800 text-[#f2f7f4]">{server.totalClubs}</p>
+                <p className="font-display text-[10px] tracking-[0.2em] text-[#8d99a6] uppercase">Total</p>
+                <p className="font-display text-2xl font-700 text-[#f3f6f8]">{server.totalClubs}</p>
               </div>
             </div>
           )}
         </header>
 
         {currentUser?.ownedClubId && (
-          <div className="mt-6 flex flex-col gap-3 border border-[#e7c66a]/25 bg-[#e7c66a]/[0.06] px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
+          <div className="mt-6 flex flex-col gap-3 border border-[#f5c86a]/25 bg-[#f5c86a]/[0.06] px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
             <div>
-              <p className="font-display text-sm font-700 uppercase tracking-[0.05em] text-[#f5ead0]">You already manage a club</p>
-              <p className="mt-1 text-sm text-[#d8ccb0]">
+              <p className="font-display text-sm font-700 uppercase tracking-[0.05em] text-[#f8efda]">You already manage a club</p>
+              <p className="mt-1 text-sm text-[#e8dcc0]">
                 {currentUser.ownedClubName}. You can only manage one club at a time. Resign from your dashboard if you want to switch.
               </p>
             </div>
@@ -219,8 +219,8 @@ export default function ServerClubsPage() {
         {!currentUser && !loading && (
           <div className="mt-6 flex flex-col gap-3 border border-white/10 bg-white/[0.03] px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
             <div>
-              <p className="font-display text-sm font-700 uppercase tracking-[0.05em] text-[#f2f7f4]">Sign in required</p>
-              <p className="mt-1 text-sm text-[#98a8a0]">You need an account to claim a club.</p>
+              <p className="font-display text-sm font-700 uppercase tracking-[0.05em] text-[#f3f6f8]">Sign in required</p>
+              <p className="mt-1 text-sm text-[#98a6b3]">You need an account to claim a club.</p>
             </div>
             <div className="flex gap-2">
               <button className="btn-primary px-4 py-2 text-[12px]" onClick={() => router.push(`/login?next=${encodeURIComponent(`/servers/${serverId}`)}`)}>Sign in</button>
@@ -233,14 +233,14 @@ export default function ServerClubsPage() {
             notice.type === "error"
               ? "border-[#ff6a5f]/30 bg-[#ff6a5f]/8 text-[#ffb0aa]"
               : notice.type === "success"
-                ? "border-[#b8ff3c]/30 bg-[#b8ff3c]/8 text-[#dcead8]"
-                : "border-white/10 bg-white/[0.03] text-[#d8e4dd]"
+                ? "border-[#f5c86a]/30 bg-[#f5c86a]/[0.08] text-[#dcead8]"
+                : "border-white/10 bg-white/[0.03] text-[#d8e4ee]"
           }`}>
             {notice.text}
           </div>
         )}
 
-        {loading && <div className="mt-10 panel p-8 text-center text-[#98a8a0]">Loading clubs...</div>}
+        {loading && <div className="mt-10 panel p-8 text-center text-[#98a6b3]">Loading clubs...</div>}
 
         {error && (
           <div className="mt-10 border border-[#ff6a5f]/30 bg-[#ff6a5f]/8 p-6 text-[#ffb0aa]">
@@ -263,8 +263,8 @@ export default function ServerClubsPage() {
                 <div
                   key={club.id}
                   className={`panel relative overflow-hidden p-5 transition-all ${
-                    yours ? "border-[#b8ff3c]/35 bg-[#b8ff3c]/[0.05]" : ""
-                  } ${selectedClubId === club.id && confirming ? "border-[#b8ff3c]/45" : ""}`}
+                    yours ? "border-[#f5c86a]/35 bg-[#f5c86a]/[0.05]" : ""
+                  } ${selectedClubId === club.id && confirming ? "border-[#f5c86a]/45" : ""}`}
                 >
                   <div className="absolute top-0 left-0 h-1 w-full" style={{ backgroundColor: club.primaryColor }} />
                   <div className="flex items-start justify-between gap-3">
@@ -278,7 +278,7 @@ export default function ServerClubsPage() {
                     />
                     <span className={`inline-flex items-center border px-2 py-1 font-display text-[10px] font-700 tracking-[0.14em] uppercase ${
                       yours
-                        ? "border-[#b8ff3c]/30 bg-[#b8ff3c]/10 text-[#b8ff3c]"
+                        ? "border-[#f5c86a]/30 bg-[#f5c86a]/10 text-[#f5c86a]"
                         : takenByOther
                           ? "border-white/12 bg-white/5 text-[#a7b4ad]"
                           : "border-[#66d37a]/25 bg-[#66d37a]/10 text-[#8fe3a0]"
@@ -287,12 +287,12 @@ export default function ServerClubsPage() {
                     </span>
                   </div>
 
-                  <h2 className="font-display mt-4 text-2xl font-800 uppercase leading-[0.95] tracking-[0.02em] text-[#f2f7f4]">
+                  <h2 className="font-display mt-4 text-2xl font-700 uppercase leading-[0.95] tracking-[0.02em] text-[#f3f6f8]">
                     {club.name}
                   </h2>
-                  <p className="mt-2 text-sm text-[#93a39a]">{club.city} · Est. {club.foundedYear}</p>
+                  <p className="mt-2 text-sm text-[#98a6b3]">{club.city} · Est. {club.foundedYear}</p>
 
-                  <div className="mt-4 flex items-center gap-2 text-[11px] tracking-[0.08em] text-[#83948b] uppercase">
+                  <div className="mt-4 flex items-center gap-2 text-[11px] tracking-[0.08em] text-[#83929f] uppercase">
                     <span className="inline-block h-2 w-2 rounded-full" style={{ backgroundColor: club.primaryColor }} />
                     <span className="inline-block h-2 w-2 rounded-full" style={{ backgroundColor: club.secondaryColor, border: "1px solid rgba(255,255,255,0.2)" }} />
                     <span className="ml-1">{club.playerCount} players</span>
@@ -301,8 +301,8 @@ export default function ServerClubsPage() {
                   <div className="mt-5 border-t border-white/8 pt-4">
                     {takenByOther ? (
                       <div>
-                        <p className="text-[11px] tracking-[0.1em] text-[#7f8f87] uppercase">Manager</p>
-                        <p className="mt-1 text-sm text-[#cfdad4]">{club.managerName}</p>
+                        <p className="text-[11px] tracking-[0.1em] text-[#7f8c98] uppercase">Manager</p>
+                        <p className="mt-1 text-sm text-[#cfd8e1]">{club.managerName}</p>
                       </div>
                     ) : yours ? (
                       <button className="btn-primary w-full px-4 py-2.5 text-[12px]" onClick={() => router.push("/dashboard")}>
@@ -328,9 +328,9 @@ export default function ServerClubsPage() {
       {/* Confirm modal */}
       {confirming && selectedClub && (
         <div className="modal-backdrop" onClick={() => !claiming && setConfirming(false)}>
-          <div className="panel w-full max-w-lg p-6 md:p-7" onClick={(e) => e.stopPropagation()}>
-            <p className="font-display text-[11px] tracking-[0.26em] text-[#b8ff3c] uppercase">Confirm club selection</p>
-            <h2 className="font-display mt-3 text-4xl font-800 uppercase text-[#f2f7f4]">Claim this club?</h2>
+          <div className="panel w-full max-w-lg rounded-xl p-6 md:p-7" onClick={(e) => e.stopPropagation()}>
+            <p className="font-display text-[11px] tracking-[0.26em] text-[#f5c86a] uppercase">Confirm club selection</p>
+            <h2 className="font-display mt-3 text-4xl font-700 uppercase text-[#f3f6f8]">Claim this club?</h2>
             <div className="mt-6 flex items-center gap-4 border border-white/10 bg-black/20 p-4">
               <ClubBadge
                 abbreviation={selectedClub.abbreviation}
@@ -341,12 +341,12 @@ export default function ServerClubsPage() {
                 size="lg"
               />
               <div>
-                <p className="font-display text-2xl font-800 uppercase text-[#f2f7f4]">{selectedClub.name}</p>
-                <p className="text-sm text-[#93a39a]">{server?.name} · {selectedClub.city}</p>
+                <p className="font-display text-2xl font-700 uppercase text-[#f3f6f8]">{selectedClub.name}</p>
+                <p className="text-sm text-[#98a6b3]">{server?.name} · {selectedClub.city}</p>
               </div>
             </div>
-            <p className="mt-5 text-sm leading-7 text-[#a8b7af]">
-              You will become the manager of <span className="text-[#eef5f1]">{selectedClub.name}</span>. 
+            <p className="mt-5 text-sm leading-7 text-[#a8b5c1]">
+              You will become the manager of <span className="text-[#f3f6f8]">{selectedClub.name}</span>. 
               You can only manage one club at a time. You can resign later from your club dashboard.
             </p>
             <div className="mt-6 flex flex-wrap gap-3">

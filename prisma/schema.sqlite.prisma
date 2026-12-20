@@ -21,6 +21,9 @@ model User {
   notifications  Notification[]
   buyOffers      TransferOffer[] @relation("BuyerManager")
   sellOffers     TransferOffer[] @relation("SellerManager")
+  scoutingJobs   ScoutingJob[]   @relation("ManagerScoutingJobs")
+  chatMessages   ChatMessage[]   @relation("UserChatMessages")
+  chatReadStates ChatReadState[] @relation("UserChatReadStates")
 }
 
 model Session {
@@ -45,6 +48,10 @@ model Server {
   transferListings TransferListing[]
   transferOffers   TransferOffer[]
   transferHistory  TransferHistory[]
+  freeAgents       FreeAgent[]
+  scoutingJobs     ScoutingJob[]
+  chatMessages     ChatMessage[]
+  chatReadStates   ChatReadState[]
 }
 
 model Club {
@@ -73,6 +80,9 @@ model Club {
   financialTransactions FinancialTransaction[]
   transfersIn           TransferHistory[]      @relation("TransfersIn")
   transfersOut          TransferHistory[]      @relation("TransfersOut")
+  signedFreeAgents      FreeAgent[]            @relation("SignedFreeAgents")
+  scoutingJobs          ScoutingJob[]
+  playerContracts       PlayerContract[]
 
   @@unique([serverId, name])
   @@index([serverId])
@@ -113,6 +123,7 @@ model Player {
   lineupSlots       LineupSlot[]
   transferListings  TransferListing[]
   transferOffers    TransferOffer[]
+  contract          PlayerContract?
   transferHistory   TransferHistory[]
 
   @@index([clubId])
@@ -268,4 +279,103 @@ model FinancialTransaction {
   createdAt         DateTime @default(now())
 
   @@index([clubId, createdAt])
+}
+
+
+model FreeAgent {
+  id                String        @id @default(cuid())
+  serverId          String
+  server            Server        @relation(fields: [serverId], references: [id], onDelete: Cascade)
+  firstName         String
+  lastName          String
+  age               Int
+  nationality       String
+  ovr               Int
+  potential         Int
+  mainPosition      String
+  secondaryPosition String
+  pace              Int
+  shooting          Int
+  passing           Int
+  dribbling         Int
+  defending         Int
+  physical          Int
+  goalkeeping       Int
+  status            String        @default("AVAILABLE") // AVAILABLE, SIGNED
+  signedByClubId    String?
+  signedByClub      Club?         @relation("SignedFreeAgents", fields: [signedByClubId], references: [id], onDelete: SetNull)
+  signedAt          DateTime?
+  createdAt         DateTime      @default(now())
+  scoutingJobs      ScoutingJob[]
+
+  @@index([serverId, status])
+  @@index([serverId, ovr])
+  @@index([signedByClubId])
+}
+
+model ScoutingJob {
+  id          String    @id @default(cuid())
+  serverId    String
+  server      Server    @relation(fields: [serverId], references: [id], onDelete: Cascade)
+  clubId      String
+  club        Club      @relation(fields: [clubId], references: [id], onDelete: Cascade)
+  managerId   String
+  manager     User      @relation("ManagerScoutingJobs", fields: [managerId], references: [id], onDelete: Cascade)
+  freeAgentId String
+  freeAgent   FreeAgent @relation(fields: [freeAgentId], references: [id], onDelete: Cascade)
+  status      String    @default("PENDING") // PENDING, COMPLETED
+  requestedAt DateTime  @default(now())
+  readyAt     DateTime
+  completedAt DateTime?
+  report      String?
+  notifiedAt  DateTime?
+
+  @@index([managerId, freeAgentId])
+  @@index([managerId, status])
+  @@index([status, readyAt])
+  @@index([serverId])
+}
+
+model ChatMessage {
+  id          String   @id @default(cuid())
+  serverId    String
+  server      Server   @relation(fields: [serverId], references: [id], onDelete: Cascade)
+  userId      String
+  user        User     @relation("UserChatMessages", fields: [userId], references: [id], onDelete: Cascade)
+  managerName String
+  clubName    String
+  body        String
+  createdAt   DateTime @default(now())
+
+  @@index([serverId, createdAt])
+  @@index([userId])
+}
+
+model ChatReadState {
+  id         String   @id @default(cuid())
+  serverId   String
+  server     Server   @relation(fields: [serverId], references: [id], onDelete: Cascade)
+  userId     String
+  user       User     @relation("UserChatReadStates", fields: [userId], references: [id], onDelete: Cascade)
+  lastReadAt DateTime @default(now())
+
+  @@unique([serverId, userId])
+  @@index([userId])
+}
+
+
+model PlayerContract {
+  id                String   @id @default(cuid())
+  playerId          String   @unique
+  player            Player   @relation(fields: [playerId], references: [id], onDelete: Cascade)
+  clubId            String
+  club              Club     @relation(fields: [clubId], references: [id], onDelete: Cascade)
+  weeklyWage        Int
+  signingBonus      Int
+  guaranteedMatches Int
+  contractLength    Int
+  squadRole         String
+  signedAt          DateTime @default(now())
+
+  @@index([clubId])
 }

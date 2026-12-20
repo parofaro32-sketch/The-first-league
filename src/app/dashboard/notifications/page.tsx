@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
+import { AppShell } from "@/components/AppShell";
 
 type Notification = {
   id: string;
@@ -13,158 +14,130 @@ type Notification = {
   createdAt: string;
 };
 
+function fmtDate(iso: string) {
+  return new Date(iso).toLocaleString("en-GB", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" });
+}
+
+function typeLabel(type: string) {
+  return type.replace(/_/g, " ");
+}
+
 export default function NotificationsPage() {
   const router = useRouter();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [items, setItems] = useState<Notification[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
-  const [busy, setBusy] = useState<string | null>(null);
 
-  const load = useCallback(async (attempt = 0): Promise<void> => {
-    if (attempt === 0) setError(null);
+  const load = useCallback(async () => {
+    setError(null);
     try {
       const res = await fetch("/api/notifications?limit=100", { cache: "no-store" });
       const json = await res.json().catch(() => ({}));
       if (!res.ok) {
-        if (res.status === 401) {
-          const meRes = await fetch("/api/auth/me", { cache: "no-store" }).catch(() => null);
-          const meJson = meRes ? await meRes.json().catch(() => null) : null;
-          if (meRes && meRes.ok && !meJson?.user) {
-            throw new Error("Your session is not active. Please sign in again.");
-          }
-          if (attempt < 3) {
-            await new Promise((r) => setTimeout(r, 800 * (attempt + 1)));
-            return load(attempt + 1);
-          }
-          throw new Error("Could not confirm your session. Please retry.");
+        if (json.error === "NO_CLUB" || json.error === "Unauthorized") {
+          // still allow viewing? notifications are user-scoped; but API requires auth
         }
-        if (res.status >= 500 && attempt < 3) {
-          await new Promise((r) => setTimeout(r, 900 * (attempt + 1)));
-          return load(attempt + 1);
-        }
+        if (res.status === 401) { router.push("/login?next=/dashboard/notifications"); return; }
         throw new Error(json.error || "Failed to load notifications.");
       }
       setItems(json.notifications || []);
       setUnreadCount(Number(json.unreadCount || 0));
     } catch (e) {
-      if (attempt < 3 && !(e instanceof Error && e.message.includes("not active"))) {
-        await new Promise((r) => setTimeout(r, 900 * (attempt + 1)));
-        return load(attempt + 1);
-      }
       setError(e instanceof Error ? e.message : "Failed to load notifications.");
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [router]);
 
-  useEffect(() => { load(); }, [load]);
-
-  // Light polling for "real-time" feel
-  useEffect(() => {
-    const t = setInterval(() => { load(); }, 15000);
-    return () => clearInterval(t);
-  }, [load]);
+  useEffect(() => { void load(); }, [load]);
 
   async function markRead(id: string) {
-    setBusy(id);
-    try {
-      await fetch("/api/notifications/read", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id }) });
-      setItems((prev) => prev.map((n) => n.id === id ? { ...n, read: true } : n));
-      setUnreadCount((c) => Math.max(0, c - 1));
-    } finally {
-      setBusy(null);
-    }
+    await fetch("/api/notifications/read", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id }),
+    }).catch(() => {});
+    setItems((prev) => prev.map((n) => n.id === id ? { ...n, read: true } : n));
+    setUnreadCount((c) => Math.max(0, c - 1));
   }
 
   async function markAllRead() {
-    setBusy("all");
-    try {
-      await fetch("/api/notifications/read-all", { method: "POST" });
-      setItems((prev) => prev.map((n) => ({ ...n, read: true })));
-      setUnreadCount(0);
-    } finally {
-      setBusy(null);
+    await fetch("/api/notifications/read-all", { method: "POST" }).catch(() => {});
+    setItems((prev) => prev.map((n) => ({ ...n, read: true })));
+    setUnreadCount(0);
+  }
+
+  function openNotification(n: Notification) {
+    if (!n.read) void markRead(n.id);
+    const href = n?.data?.href;
+    if (typeof href === "string" && href.startsWith("/")) {
+      router.push(href);
     }
   }
 
-  function actionFor(n: Notification): { label: string; href: string } | null {
-    const t = n.type;
-    if (t === "OFFER_RECEIVED" || t === "OFFER_WITHDRAWN") return { label: "View offers", href: "/dashboard/transfers" };
-    if (t === "OFFER_ACCEPTED" || t === "OFFER_REJECTED" || t === "CONTRACT_REJECTED" || t === "OFFER_CANCELLED") return { label: "View my offers", href: "/dashboard/transfers" };
-    if (t === "TRANSFER_COMPLETED" || t === "PLAYER_SOLD") return { label: "View transfers", href: "/dashboard/transfers" };
-    if (t === "LISTED") return { label: "Open market", href: "/dashboard/transfers" };
-    return { label: "Open transfers", href: "/dashboard/transfers" };
-  }
-
-  if (loading) {
-    return <main className="page-shell min-h-screen flex items-center justify-center"><p className="text-[#98a8a0]">Loading notifications...</p></main>;
-  }
-
   return (
-    <main className="min-h-screen bg-[#070b09] text-[#eef5f1]">
-      <div className="border-b border-white/10 bg-[#0b1110]/90 backdrop-blur-sm">
-        <div className="mx-auto flex max-w-[1600px] items-center justify-between gap-4 px-5 py-4 md:px-8">
-          <div className="flex items-center gap-4">
-            <button onClick={() => router.push("/dashboard")} className="font-display text-[12px] font-semibold tracking-[0.18em] text-[#8fa39a] uppercase hover:text-white">← Dashboard</button>
-            <div className="hidden h-5 w-px bg-white/10 md:block" />
-            <p className="font-display hidden text-sm font-800 tracking-[0.06em] text-[#f2f7f4] uppercase sm:block">Notifications</p>
+    <AppShell active="notifications">
+      <div className="mx-auto max-w-[1200px] px-5 py-6 md:px-8">
+        <div className="flex flex-col gap-4 border-b border-white/8 pb-6 md:flex-row md:items-end md:justify-between">
+          <div>
+            <p className="font-display text-[11px] tracking-[0.28em] text-[#f5c86a] uppercase">Inbox</p>
+            <h1 className="font-display mt-2 text-5xl font-700 uppercase tracking-[0.01em] text-[#f3f6f8]">Notifications</h1>
+            <p className="mt-3 text-sm leading-7 text-[#98a6b3]">Transfer updates, contract decisions, scouting reports and club activity.</p>
           </div>
           <div className="flex items-center gap-3">
-            {unreadCount > 0 && <span className="font-display text-[11px] tracking-[0.14em] text-[#b8ff3c] uppercase">{unreadCount} unread</span>}
-            <button className="btn-secondary px-4 py-2 text-[12px]" onClick={markAllRead} disabled={busy === "all" || unreadCount === 0}>
-              {busy === "all" ? "Marking..." : "Mark all read"}
-            </button>
+            <div className="metric-card min-w-[140px]">
+              <p className="metric-label">Unread</p>
+              <p className="metric-value text-[#f5c86a]">{unreadCount}</p>
+            </div>
+            <button className="btn-secondary px-4 py-3 text-[12px]" onClick={markAllRead} disabled={unreadCount === 0}>Mark all read</button>
           </div>
         </div>
-      </div>
 
-      <div className="mx-auto max-w-[1100px] px-5 py-6 md:px-8">
-        <div className="border-b border-white/10 pb-6">
-          <p className="font-display text-[11px] tracking-[0.28em] text-[#b8ff3c] uppercase">Inbox</p>
-          <h1 className="font-display mt-2 text-5xl font-800 uppercase tracking-[0.02em] text-[#f2f7f4]">Notifications</h1>
-          <p className="mt-3 max-w-2xl text-sm leading-7 text-[#98a8a0]">
-            Transfer offers, contract decisions and club updates. Notifications stay here after you log out.
-          </p>
-        </div>
+        {error && <div className="mt-5 rounded-lg border border-[#ff6f6a]/25 bg-[#ff6f6a]/[0.06] px-4 py-3 text-sm text-[#ffbfba]">{error}</div>}
 
-        {error && (
-          <div className="mt-5 border border-[#ff6a5f]/30 bg-[#ff6a5f]/8 px-4 py-3 text-sm text-[#ffb0aa] flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <span>{error}</span>
-            <div className="flex gap-2">
-              <button className="btn-secondary px-3 py-2 text-[11px]" onClick={() => { setLoading(true); void load(0); }}>Retry</button>
-              {error.toLowerCase().includes("sign in") && <button className="btn-primary px-3 py-2 text-[11px]" onClick={() => router.push("/login?next=/dashboard/notifications")}>Sign in</button>}
-            </div>
+        {loading ? (
+          <div className="mt-8 text-[#98a6b3]">Loading notifications...</div>
+        ) : items.length === 0 ? (
+          <div className="mt-8 panel rounded-xl p-10 text-center">
+            <p className="font-display text-2xl font-700 uppercase text-[#f3f6f8]">All caught up</p>
+            <p className="mt-3 text-sm text-[#98a6b3]">New transfer, scouting and contract events will appear here.</p>
+          </div>
+        ) : (
+          <div className="mt-6 space-y-3">
+            {items.map((n) => {
+              const hasLink = typeof n?.data?.href === "string" && n.data.href.startsWith("/");
+              return (
+                <button
+                  key={n.id}
+                  onClick={() => openNotification(n)}
+                  className={`w-full rounded-xl border p-5 text-left transition ${n.read ? "border-white/8 bg-white/[0.02] hover:border-white/14" : "border-[#f5c86a]/20 bg-[#f5c86a]/[0.05] hover:border-[#f5c86a]/30"}`}
+                >
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div className="flex items-start gap-3">
+                      <span className={`mt-1 inline-block h-2.5 w-2.5 flex-none rounded-full ${n.read ? "bg-white/20" : "bg-[#f5c86a]"}`} />
+                      <div>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <p className="font-display text-lg font-700 uppercase tracking-[0.01em] text-[#f3f6f8]">{n.title}</p>
+                          <span className="rounded border border-white/10 bg-white/[0.04] px-2 py-0.5 text-[9px] font-700 tracking-[0.12em] text-[#9aa7b3] uppercase">{typeLabel(n.type)}</span>
+                        </div>
+                        <p className="mt-2 text-sm leading-7 text-[#cfd8e1]">{n.message}</p>
+                        <div className="mt-3 flex flex-wrap items-center gap-3 text-[11px] text-[#7f8c98]">
+                          <span>{fmtDate(n.createdAt)}</span>
+                          {hasLink && <span className="text-[#f5c86a]">Open →</span>}
+                        </div>
+                      </div>
+                    </div>
+                    {!n.read && (
+                      <span className="rounded bg-[#f5c86a]/10 px-2 py-1 text-[10px] font-700 tracking-[0.1em] text-[#f5c86a] uppercase">New</span>
+                    )}
+                  </div>
+                </button>
+              );
+            })}
           </div>
         )}
-
-        <div className="mt-6 space-y-3">
-          {items.length === 0 ? (
-            <div className="panel p-8 text-center text-[#98a8a0]">No notifications yet.</div>
-          ) : items.map((n) => {
-            const action = actionFor(n);
-            return (
-              <div key={n.id} className={`panel p-5 ${n.read ? "opacity-75" : "border-[#b8ff3c]/15"}`}>
-                <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-                  <div className="min-w-0">
-                    <div className="flex flex-wrap items-center gap-2">
-                      {!n.read && <span className="inline-block h-2 w-2 rounded-full bg-[#b8ff3c]" aria-label="Unread" />}
-                      <p className="font-display text-lg font-800 uppercase tracking-[0.02em] text-[#f2f7f4]">{n.title}</p>
-                      <span className="border border-white/10 bg-white/[0.03] px-2 py-1 text-[10px] font-700 tracking-[0.1em] text-[#9aaaa1] uppercase">{n.type.replace(/_/g, " ")}</span>
-                    </div>
-                    <p className="mt-2 text-sm leading-7 text-[#c9d6cf]">{n.message}</p>
-                    <p className="mt-2 text-[11px] tracking-[0.08em] text-[#7f8f87] uppercase">{new Date(n.createdAt).toLocaleString()}</p>
-                  </div>
-                  <div className="flex flex-wrap gap-2 sm:flex-none">
-                    {action && <button className="btn-primary px-4 py-2 text-[12px]" onClick={() => { if (!n.read) markRead(n.id); router.push(action.href); }}>{action.label}</button>}
-                    {!n.read && <button className="btn-secondary px-4 py-2 text-[12px]" disabled={busy === n.id} onClick={() => markRead(n.id)}>{busy === n.id ? "..." : "Mark read"}</button>}
-                  </div>
-                </div>
-              </div>
-            );
-          })}
-        </div>
       </div>
-    </main>
+    </AppShell>
   );
 }

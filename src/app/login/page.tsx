@@ -61,53 +61,55 @@ export default function LoginPage() {
 
   if (checking) {
     return (
-      <main className="min-h-screen bg-[#070b09] text-[#eef5f1] flex items-center justify-center">
+      <main className="min-h-screen bg-[#090c10] text-[#f3f6f8] flex items-center justify-center">
         <div className="text-center">
-          <div className="mx-auto h-10 w-10 animate-spin rounded-full border-2 border-white/10 border-t-[#b8ff3c]" />
-          <p className="font-display mt-5 text-[12px] font-semibold tracking-[0.25em] text-[#8fa39a] uppercase">Checking session...</p>
+          <div className="mx-auto h-10 w-10 animate-spin rounded-full border-2 border-white/10 border-t-[#f5c86a]" />
+          <p className="font-display mt-5 text-[11px] font-700 tracking-[0.28em] text-[#8d99a6] uppercase">Checking session...</p>
         </div>
       </main>
     );
   }
 
   return (
-    <main className="min-h-screen bg-[#070b09] text-[#eef5f1]">
-      <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_900px_500px_at_15%_10%,rgba(184,255,60,0.12),transparent_60%),radial-gradient(ellipse_700px_500px_at_85%_75%,rgba(31,122,69,0.20),transparent_65%),linear-gradient(180deg,#0a100d_0%,#070b09_45%,#060a08_100%)]" />
+    <main className="relative min-h-screen overflow-hidden bg-[#07090d] text-[#f3f6f8]">
+      <div className="pointer-events-none absolute inset-0">
+        <div className="absolute inset-0 bg-[radial-gradient(ellipse_1000px_520px_at_15%_10%,rgba(245,200,106,0.14),transparent_58%),radial-gradient(ellipse_800px_500px_at_85%_75%,rgba(126,230,195,0.08),transparent_65%),linear-gradient(180deg,#0b1118_0%,#080b10_48%,#06080b_100%)]" />
+        <div className="absolute right-[10%] top-[8%] h-[360px] w-[360px] rounded-full border border-white/[0.04]" />
+        <div className="absolute right-[12%] top-[12%] h-[220px] w-[220px] rounded-full border border-[#f5c86a]/[0.08]" />
+        <div className="absolute inset-0 opacity-[0.03]" style={{ backgroundImage: "linear-gradient(rgba(255,255,255,0.08) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,0.08) 1px, transparent 1px)", backgroundSize: "88px 88px" }} />
+      </div>
+
       <div className="relative mx-auto flex min-h-screen max-w-[1600px] flex-col px-5 md:px-8">
-        <header className="flex items-center justify-between border-b border-white/10 py-5">
+        <header className="flex items-center justify-between border-b border-white/8 py-5">
           <div className="flex items-center gap-4">
-            <div className="flex h-11 w-11 items-center justify-center border border-[#b8ff3c]/35 bg-[#b8ff3c]/10">
-              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                <path d="M12 2L20 6V12C20 17 16.5 20.5 12 22C7.5 20.5 4 17 4 12V6L12 2Z" stroke="#B8FF3C" strokeWidth="1.4" />
-                <path d="M8.2 9.2L12 7L15.8 9.2L14.4 13.2H9.6L8.2 9.2Z" stroke="#B8FF3C" strokeWidth="1.1" />
+            <div className="app-brand-mark" style={{ width: 46, height: 46 }}>
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                <path d="M12 2L20 6V12C20 17 16.5 20.5 12 22C7.5 20.5 4 17 4 12V6L12 2Z" stroke="currentColor" strokeWidth="1.5" />
+                <path d="M8.2 9.2L12 7L15.8 9.2L14.4 13.2H9.6L8.2 9.2Z" stroke="currentColor" strokeWidth="1.1" />
               </svg>
             </div>
             <div>
-              <p className="font-display text-[10px] font-semibold tracking-[0.3em] text-[#b8ff3c] uppercase">Football Management</p>
-              <p className="font-display text-xl font-800 tracking-[0.04em] text-[#f2f7f4] uppercase">Pitch Dominion</p>
+              <p className="font-display text-[10px] font-700 tracking-[0.3em] text-[#f5c86a] uppercase">Football Management</p>
+              <p className="font-display text-xl font-700 tracking-[0.04em] text-[#f3f6f8] uppercase">Pitch Dominion</p>
             </div>
           </div>
-          <div className="flex items-center gap-3">
-            <a href="/menu" className="text-sm text-[#8fa39a] hover:text-white">Menu</a>
-          </div>
+          <button onClick={() => router.push("/menu")} className="btn-secondary px-4 py-2.5 text-[12px]">Back to menu</button>
         </header>
 
-        <div className="grid flex-1 gap-8 py-8 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,0.9fr)] lg:items-end lg:py-10">
+        <div className="grid flex-1 gap-8 py-8 lg:grid-cols-[minmax(0,1.05fr)_minmax(0,0.95fr)] lg:items-center lg:py-10">
           <div className="flex flex-col justify-center">
-            <p className="font-display mb-3 text-[13px] font-semibold tracking-[0.35em] text-[#b8ff3c] uppercase">
-              Manager Access
-            </p>
-            <h1 className="font-display max-w-4xl text-5xl leading-[0.9] font-800 tracking-[0.02em] uppercase sm:text-7xl md:text-[5.5rem]">
-              <span className="text-[#f2f7f4]">Sign in with</span>
+            <p className="font-display mb-3 text-[12px] font-700 tracking-[0.36em] text-[#f5c86a] uppercase">Manager Access</p>
+            <h1 className="font-display max-w-4xl text-5xl leading-[0.88] font-700 tracking-[0.01em] uppercase sm:text-7xl md:text-[5.8rem]">
+              <span className="text-[#f3f6f8]">Sign in with</span>
               <br />
-              <span className="text-[#b8ff3c]">Discord</span>
+              <span className="text-[#f5c86a]">Discord</span>
             </h1>
-            <p className="mt-5 max-w-xl text-[15px] leading-7 text-[#98a8a0]">
-              One click to sign in or create your manager account. No password, no email code. After sign-in you can pick your club and start managing.
+            <p className="mt-6 max-w-xl text-[15px] leading-7 text-[#98a6b3]">
+              One click to sign in or create your manager account. No password, no email code. Your club progress is restored automatically when you return.
             </p>
 
             {error && (
-              <div className="mt-6 max-w-xl border border-[#ff6a5f]/30 bg-[#ff6a5f]/8 px-4 py-3 text-sm text-[#ffb0aa]">
+              <div className="mt-6 max-w-xl rounded-lg border border-[#ff6f6a]/25 bg-[#ff6f6a]/[0.06] px-4 py-3 text-sm text-[#ffbfba]">
                 {error}
               </div>
             )}
@@ -125,56 +127,48 @@ export default function LoginPage() {
             </div>
 
             <div className="mt-10 grid max-w-xl gap-3 sm:grid-cols-2">
-              <div className="panel p-4">
-                <p className="font-display text-[10px] tracking-[0.2em] text-[#8fa39a] uppercase">New manager</p>
-                <p className="mt-2 text-sm leading-6 text-[#cddad3]">First time here? Discord sign-in creates your manager account automatically.</p>
+              <div className="panel rounded-xl p-5">
+                <p className="font-display text-[10px] tracking-[0.2em] text-[#8d99a6] uppercase">New manager</p>
+                <p className="mt-2 text-sm leading-6 text-[#cfd8e1]">First time here? Discord sign-in creates your manager account automatically.</p>
               </div>
-              <div className="panel p-4">
-                <p className="font-display text-[10px] tracking-[0.2em] text-[#8fa39a] uppercase">Returning manager</p>
-                <p className="mt-2 text-sm leading-6 text-[#cddad3]">Use the same Discord account and your club/lineup will be restored.</p>
+              <div className="panel rounded-xl p-5">
+                <p className="font-display text-[10px] tracking-[0.2em] text-[#8d99a6] uppercase">Returning manager</p>
+                <p className="mt-2 text-sm leading-6 text-[#cfd8e1]">Use the same Discord account and your club and progress will be restored.</p>
               </div>
             </div>
           </div>
 
           <div className="flex flex-col gap-4">
-            <div className="panel-strong relative overflow-hidden p-6 md:p-7">
-              <div className="absolute top-0 right-0 h-40 w-40 translate-x-10 -translate-y-10 rounded-full bg-[#b8ff3c]/6 blur-2xl" />
-              <p className="font-display text-[11px] font-semibold tracking-[0.28em] text-[#9ab09d] uppercase">How it works</p>
-              <div className="mt-5 space-y-4">
-                <div className="flex items-start gap-4">
-                  <span className="flex h-8 w-8 flex-none items-center justify-center border border-[#b8ff3c]/30 bg-[#b8ff3c]/10 font-display text-sm font-800 text-[#b8ff3c]">1</span>
-                  <div>
-                    <p className="font-display text-base font-700 uppercase text-[#f2f7f4]">Connect Discord</p>
-                    <p className="mt-1 text-sm leading-6 text-[#93a39a]">Authorize Pitch Dominion with your Discord account.</p>
+            <div className="panel-strong relative overflow-hidden rounded-xl p-6 md:p-7">
+              <div className="absolute top-0 right-0 h-40 w-40 translate-x-10 -translate-y-10 rounded-full bg-[#f5c86a]/8 blur-2xl" />
+              <p className="font-display text-[11px] font-700 tracking-[0.28em] text-[#aab6c1] uppercase">How it works</p>
+              <div className="mt-5 space-y-5">
+                {[
+                  { n: "1", title: "Connect Discord", text: "Authorize Pitch Dominion with your Discord account." },
+                  { n: "2", title: "Pick your club", text: "Choose a server and claim an available club." },
+                  { n: "3", title: "Manage your team", text: "Set tactics, scout players, trade and build your legacy." },
+                ].map((step) => (
+                  <div key={step.n} className="flex items-start gap-4">
+                    <span className="flex h-9 w-9 flex-none items-center justify-center rounded-md border border-[#f5c86a]/30 bg-[#f5c86a]/10 font-display text-sm font-800 text-[#f5c86a]">{step.n}</span>
+                    <div>
+                      <p className="font-display text-base font-700 uppercase text-[#f3f6f8]">{step.title}</p>
+                      <p className="mt-1 text-sm leading-6 text-[#98a6b3]">{step.text}</p>
+                    </div>
                   </div>
-                </div>
-                <div className="flex items-start gap-4">
-                  <span className="flex h-8 w-8 flex-none items-center justify-center border border-[#b8ff3c]/30 bg-[#b8ff3c]/10 font-display text-sm font-800 text-[#b8ff3c]">2</span>
-                  <div>
-                    <p className="font-display text-base font-700 uppercase text-[#f2f7f4]">Pick your club</p>
-                    <p className="mt-1 text-sm leading-6 text-[#93a39a]">Choose a server and claim an available club.</p>
-                  </div>
-                </div>
-                <div className="flex items-start gap-4">
-                  <span className="flex h-8 w-8 flex-none items-center justify-center border border-[#b8ff3c]/30 bg-[#b8ff3c]/10 font-display text-sm font-800 text-[#b8ff3c]">3</span>
-                  <div>
-                    <p className="font-display text-base font-700 uppercase text-[#f2f7f4]">Manage your team</p>
-                    <p className="mt-1 text-sm leading-6 text-[#93a39a]">Set tactics, edit your lineup, and build your legacy.</p>
-                  </div>
-                </div>
+                ))}
               </div>
             </div>
 
-            <div className="panel p-6">
-              <p className="font-display text-[11px] tracking-[0.22em] text-[#8fa39a] uppercase">Secure & simple</p>
-              <p className="mt-3 text-sm leading-6 text-[#93a39a]">
+            <div className="panel rounded-xl p-6">
+              <p className="font-display text-[11px] tracking-[0.22em] text-[#8d99a6] uppercase">Secure & simple</p>
+              <p className="mt-3 text-sm leading-6 text-[#98a6b3]">
                 No passwords to remember. Your manager account is linked to your Discord identity, and your club progress is saved automatically.
               </p>
             </div>
           </div>
         </div>
 
-        <footer className="border-t border-white/8 py-5 text-[11px] tracking-[0.1em] text-[#6e7d76] uppercase">
+        <footer className="border-t border-white/8 py-5 text-[11px] tracking-[0.1em] text-[#6e7b87] uppercase">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <span>Pitch Dominion © 2026</span>
             <span>Football management simulation</span>

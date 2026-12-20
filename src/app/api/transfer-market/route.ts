@@ -3,7 +3,7 @@ import { db } from "@/lib/db";
 import { ensureBootstrapped } from "@/lib/bootstrap";
 import { getCurrentUser } from "@/lib/session";
 import { logger } from "@/lib/logger";
-import { derivePotential } from "@/lib/transfer-market";
+// hidden attributes are not exposed in public market responses
 
 export async function GET(request: Request) {
   try {
@@ -60,16 +60,8 @@ export async function GET(request: Request) {
         age: l.player.age,
         nationality: l.player.nationality,
         ovr: l.player.ovr,
-        potential: derivePotential(l.player),
         mainPosition: l.player.mainPosition,
         secondaryPosition: l.player.secondaryPosition,
-        pace: l.player.pace,
-        shooting: l.player.shooting,
-        passing: l.player.passing,
-        dribbling: l.player.dribbling,
-        defending: l.player.defending,
-        physical: l.player.physical,
-        goalkeeping: l.player.goalkeeping,
       },
       sellerClub: l.sellerClub,
       isMine: l.sellerClubId === myClub.id,
