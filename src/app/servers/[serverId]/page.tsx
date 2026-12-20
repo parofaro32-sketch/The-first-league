@@ -88,15 +88,31 @@ export default function ServerClubsPage() {
 
   const selectedClub = clubs.find((c) => c.id === selectedClubId) || null;
 
-  function openConfirm(club: Club) {
+  async function openConfirm(club: Club) {
     setNotice(null);
     if (!currentUser) {
-      router.push(`/login?next=${encodeURIComponent(`/servers/${serverId}`)}`);
+      // Recheck auth once to avoid false login redirects from transient load failures.
+      const meRes = await fetch("/api/auth/me", { cache: "no-store" }).catch(() => null);
+      const me = meRes && meRes.ok ? await meRes.json().catch(() => null) : null;
+      if (!me?.user) {
+        router.push(`/login?next=${encodeURIComponent(`/servers/${serverId}`)}`);
+        return;
+      }
+      // Refresh page state with known auth; user can click again.
+      await load();
+      setNotice({ type: "info", text: "Session confirmed. Please select the club again." });
       return;
     }
     if (currentUser.ownedClubId) {
-      setNotice({ type: "error", text: `You already manage ${currentUser.ownedClubName}. Resign from your current club before joining another.` });
-      return;
+      // Recheck ownership in case of stale state.
+      const meRes = await fetch("/api/auth/me", { cache: "no-store" }).catch(() => null);
+      const me = meRes && meRes.ok ? await meRes.json().catch(() => null) : null;
+      if (me?.user?.club) {
+        setNotice({ type: "error", text: `You already manage ${me.user.club.name}. Resign from your current club before joining another.` });
+        return;
+      }
+      // stale local state - refresh
+      await load();
     }
     if (club.isTaken) {
       setNotice({ type: "error", text: "That club is no longer available. Please choose another club." });
@@ -118,6 +134,10 @@ export default function ServerClubsPage() {
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
+        if (res.status === 401) {
+          router.push(`/login?next=${encodeURIComponent(`/servers/${serverId}`)}`);
+          return;
+        }
         setNotice({ type: "error", text: data.error || "Failed to claim club." });
         setConfirming(false);
         await load();
@@ -125,10 +145,10 @@ export default function ServerClubsPage() {
       }
       setConfirming(false);
       setNotice({ type: "success", text: `You are now the manager of ${selectedClub.name}. Redirecting to your dashboard...` });
+      // Hard navigate to dashboard so the new ownership is picked up cleanly.
       setTimeout(() => {
-        router.push("/dashboard");
-        router.refresh();
-      }, 900);
+        window.location.href = "/dashboard";
+      }, 700);
     } catch {
       setNotice({ type: "error", text: "Network error while claiming club. Please try again." });
     } finally {

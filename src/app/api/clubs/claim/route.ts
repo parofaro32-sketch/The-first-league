@@ -22,9 +22,20 @@ export async function POST(request: Request) {
     const result = await db.$transaction(async (tx) => {
       const existingOwnership = await tx.clubOwnership.findUnique({
         where: { userId: user.id },
-        include: { club: { select: { name: true } } },
+        include: { club: { select: { id: true, name: true, serverId: true, server: { select: { name: true } } } } },
       });
       if (existingOwnership) {
+        if (existingOwnership.clubId === clubId) {
+          return {
+            ok: true as const,
+            club: {
+              id: existingOwnership.club.id,
+              name: existingOwnership.club.name,
+              serverId: existingOwnership.club.serverId,
+              serverName: existingOwnership.club.server.name,
+            },
+          };
+        }
         return {
           ok: false as const,
           status: 409,
