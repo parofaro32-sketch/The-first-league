@@ -32,7 +32,13 @@ export async function middleware(request: NextRequest) {
   });
 
   // Refresh session if expired - required for Server Components / SSR.
-  await supabase.auth.getUser();
+  // Non-fatal: Discord auth uses its own DB session cookie and must not be
+  // broken by a transient Supabase/network issue.
+  try {
+    await supabase.auth.getUser();
+  } catch {
+    // ignore
+  }
 
   return supabaseResponse;
 }

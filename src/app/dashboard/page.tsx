@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import ClubBadge from "@/components/ClubBadge";
 import { getFormation } from "@/lib/formations";
@@ -62,57 +62,188 @@ function formatEuro(amount: number): string {
   return `€${Number(amount || 0).toLocaleString("en-US")}`;
 }
 
+type LoadState = "loading" | "ready" | "error";
+
 export default function DashboardPage() {
   const router = useRouter();
   const [data, setData] = useState<DashboardData | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [loadState, setLoadState] = useState<LoadState>("loading");
   const [error, setError] = useState<string | null>(null);
+  const [errorKind, setErrorKind] = useState<"transient" | "no_session" | "no_club" | "other">("other");
   const [showResign, setShowResign] = useState(false);
   const [resignText, setResignText] = useState("");
   const [resigning, setResigning] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [unreadCount, setUnreadCount] = useState(0);
 
-  useEffect(() => {
-    let mounted = true;
-    (async () => {
-      try {
-        const [res, notifRes] = await Promise.all([
-          fetch("/api/dashboard", { cache: "no-store" }),
-          fetch("/api/notifications?limit=1", { cache: "no-store" }).catch(() => null),
-        ]);
-        const json = await res.json().catch(() => ({}));
-        if (!res.ok) {
-          if (res.status === 401) {
-            const meRes = await fetch("/api/auth/me", { cache: "no-store" }).catch(() => null);
-            const me = meRes && meRes.ok ? await meRes.json().catch(() => null) : null;
-            if (!me?.user) {
-              throw new Error("Session could not be confirmed. Please retry.");
-            }
-            throw new Error("Temporary session check issue. Please retry.");
-          }
-          if (json.error === "NO_CLUB") {
-            // Don't auto-kick user to servers; this is often transient.
-            throw new Error("Your club could not be loaded right now. Please retry.");
-          }
-          const detail = json.detail ? ` (${json.detail})` : "";
-          throw new Error((json.error || "Failed to load dashboard.") + detail);
-        }
-        if (mounted) setData(json);
-        if (notifRes && notifRes.ok) {
-          const n = await notifRes.json().catch(() => ({}));
-          if (mounted) setUnreadCount(Number(n.unreadCount || 0));
-        }
-      } catch (e) {
-        if (mounted) setError(e instanceof Error ? e.message : "Failed to load dashboard.");
-      } finally {
-        if (mounted) setLoading(false);
-      }
-    })();
-    return () => {
-      mounted = false;
+  const mountedRef = useRef(true);
+  const inFlightRef = useRef(false);
+  const retryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const hasLoadedRef = useRef(false);
+  const dataRef = useRef<DashboardData | null>(null);
+
+  useEffect(() => { dataRef.current = data; }, [data]);
+
+  const load = useCallback(async (attempt = 0) => {
+    if (inFlightRef.current) return;
+    inFlightRef.current = true;
+    const hasData = hasLoadedRef.current;
+    if (!hasData) {
+      setLoadState("loading");
+      setError(null);
+    }
+
+    const scheduleRetry = (ms: number) => {
+      if (!mountedRef.current) return;
+      if (retryTimerRef.current) clearTimeout(retryTimerRef.current);
+      retryTimerRef.current = setTimeout(() => { void load(attempt + 1); }, ms);
     };
-  }, [router]);
+
+    try {
+      const [res, notifRes] = await Promise.all([
+        fetch("/api/dashboard", { cache: "no-store" }),
+        fetch("/api/notifications?limit=1", { cache: "no-store" }).catch(() => null),
+      ]);
+
+      const json = await res.json().catch(() => ({} as any));
+
+      if (!res.ok) {
+        // Transient server error: retry automatically.
+        if (res.status >= 500 && attempt < 4) {
+          inFlightRef.current = false;
+          scheduleRetry(800 * (attempt + 1));
+          return;
+        }
+
+        if (res.status === 401) {
+          // Distinguish genuine no-session from transient auth failure.
+          const meRes = await fetch("/api/auth/me", { cache: "no-store" }).catch(() => null);
+          const meJson = meRes ? await meRes.json().catch(() => ({} as any)) : null;
+
+          if (meRes && meRes.ok && !meJson?.user) {
+            // Definitely not logged in. Do NOT auto-redirect (requirement).
+            if (mountedRef.current) {
+              setError("Your session is not active. Please sign in again to continue.");
+              setErrorKind("no_session");
+              setLoadState("error");
+            }
+            return;
+          }
+
+          if (meRes && meRes.ok && meJson?.user) {
+            // Session is valid but dashboard call was unauthorized (race/transient). Retry.
+            if (attempt < 4) {
+              inFlightRef.current = false;
+              scheduleRetry(700 * (attempt + 1));
+              return;
+            }
+            if (mountedRef.current) {
+              setError("Temporary session check issue. Please retry.");
+              setErrorKind("transient");
+              setLoadState("error");
+            }
+            return;
+          }
+
+          // /api/auth/me itself failed transiently or network issue.
+          if (attempt < 4) {
+            inFlightRef.current = false;
+            scheduleRetry(900 * (attempt + 1));
+            return;
+          }
+          if (mountedRef.current) {
+            setError("Could not confirm your session right now. Please retry.");
+            setErrorKind("transient");
+            setLoadState("error");
+          }
+          return;
+        }
+
+        if (json?.error === "NO_CLUB") {
+          // Could be transient (DB hiccup) or real. Recheck auth state.
+          const meRes = await fetch("/api/auth/me", { cache: "no-store" }).catch(() => null);
+          const meJson = meRes && meRes.ok ? await meRes.json().catch(() => ({} as any)) : null;
+          if (meRes && meRes.ok && meJson?.user?.club) {
+            // Auth says club exists but dashboard said NO_CLUB: transient read issue.
+            if (attempt < 4) {
+              inFlightRef.current = false;
+              scheduleRetry(800 * (attempt + 1));
+              return;
+            }
+          }
+          if (meRes && meRes.ok && meJson?.user && !meJson?.user?.club) {
+            if (mountedRef.current) {
+              setError("No club is linked to this account. You can choose a club from the servers page.");
+              setErrorKind("no_club");
+              setLoadState("error");
+            }
+            return;
+          }
+          // Transient or unknown - retry.
+          if (attempt < 4) {
+            inFlightRef.current = false;
+            scheduleRetry(900 * (attempt + 1));
+            return;
+          }
+          if (mountedRef.current) {
+            setError("Your club could not be loaded right now. Please retry.");
+            setErrorKind("transient");
+            setLoadState("error");
+          }
+          return;
+        }
+
+        const detail = json?.detail ? ` (${json.detail})` : "";
+        if (attempt < 3) {
+          inFlightRef.current = false;
+          scheduleRetry(900 * (attempt + 1));
+          return;
+        }
+        if (mountedRef.current) {
+          setError((json?.error || "Failed to load dashboard.") + detail);
+          setErrorKind("other");
+          setLoadState("error");
+        }
+        return;
+      }
+
+      if (!mountedRef.current) return;
+      setData(json as DashboardData);
+      setError(null);
+      setErrorKind("other");
+      setLoadState("ready");
+      hasLoadedRef.current = true;
+
+      if (notifRes && notifRes.ok) {
+        const n = await notifRes.json().catch(() => ({} as any));
+        if (mountedRef.current) setUnreadCount(Number(n.unreadCount || 0));
+      }
+    } catch (e) {
+      if (!mountedRef.current) return;
+      if (attempt < 4) {
+        inFlightRef.current = false;
+        scheduleRetry(900 * (attempt + 1));
+        return;
+      }
+      if (!hasLoadedRef.current) {
+        setError(e instanceof Error ? e.message : "Failed to load dashboard.");
+        setErrorKind("transient");
+        setLoadState("error");
+      }
+      // If we already have data, keep showing it (background refresh failure).
+    } finally {
+      inFlightRef.current = false;
+    }
+  }, []);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    void load(0);
+    return () => {
+      mountedRef.current = false;
+      if (retryTimerRef.current) clearTimeout(retryTimerRef.current);
+    };
+  }, [load]);
 
   const derived = useMemo(() => {
     if (!data) return null;
@@ -156,19 +287,25 @@ export default function DashboardPage() {
     }
   }
 
-  if (loading) {
+  if (loadState === "loading" || (!data && !error)) {
     return <main className="page-shell min-h-screen flex items-center justify-center"><p className="text-[#98a8a0]">Loading club dashboard...</p></main>;
   }
 
-  if (error || !data || !derived) {
+  if (loadState === "error" || !data || !derived) {
     return (
       <main className="page-shell min-h-screen flex items-center justify-center">
         <div className="panel max-w-lg p-8 text-center">
           <p className="font-display text-2xl font-800 uppercase text-[#f2f7f4]">Dashboard unavailable</p>
           <p className="mt-3 text-sm text-[#ffb0aa]">{error || "Something went wrong."}</p>
           <div className="mt-5 flex justify-center gap-3">
-            <button className="btn-secondary px-4 py-2 text-[12px]" onClick={() => window.location.reload()}>Retry</button>
-            <button className="btn-primary px-4 py-2 text-[12px]" onClick={() => router.push("/menu")}>Menu</button>
+            <button className="btn-secondary px-4 py-2 text-[12px]" onClick={() => { setError(null); setLoadState("loading"); void load(0); }}>Retry</button>
+            {errorKind === "no_session" ? (
+              <button className="btn-primary px-4 py-2 text-[12px]" onClick={() => router.push("/login?next=/dashboard")}>Sign in</button>
+            ) : errorKind === "no_club" ? (
+              <button className="btn-primary px-4 py-2 text-[12px]" onClick={() => router.push("/servers")}>Choose a club</button>
+            ) : (
+              <button className="btn-primary px-4 py-2 text-[12px]" onClick={() => router.push("/menu")}>Menu</button>
+            )}
           </div>
         </div>
       </main>

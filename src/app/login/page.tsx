@@ -18,23 +18,37 @@ export default function LoginPage() {
 
     let mounted = true;
     (async () => {
-      try {
-        const res = await fetch("/api/auth/me", { cache: "no-store" });
-        const data = await res.json().catch(() => ({}));
-        if (!mounted) return;
-        if (data?.user?.club) {
-          router.replace(next && next.startsWith("/") && !next.startsWith("//") ? next : "/dashboard");
-          return;
+      for (let attempt = 0; attempt < 3; attempt++) {
+        try {
+          const res = await fetch("/api/auth/me", { cache: "no-store" });
+          const data = await res.json().catch(() => ({}));
+          if (!mounted) return;
+          if (res.ok && data?.user?.club) {
+            router.replace(next && next.startsWith("/") && !next.startsWith("//") ? next : "/dashboard");
+            return;
+          }
+          if (res.ok && data?.user) {
+            router.replace("/servers");
+            return;
+          }
+          if (res.ok) {
+            // Definitively not logged in.
+            break;
+          }
+          // Transient server error: retry.
+          if (res.status >= 500 && attempt < 2) {
+            await new Promise((r) => setTimeout(r, 700 * (attempt + 1)));
+            continue;
+          }
+          break;
+        } catch {
+          if (attempt < 2) {
+            await new Promise((r) => setTimeout(r, 700 * (attempt + 1)));
+            continue;
+          }
         }
-        if (data?.user) {
-          router.replace("/servers");
-          return;
-        }
-      } catch {
-        // ignore
-      } finally {
-        if (mounted) setChecking(false);
       }
+      if (mounted) setChecking(false);
     })();
     return () => { mounted = false; };
   }, [router]);

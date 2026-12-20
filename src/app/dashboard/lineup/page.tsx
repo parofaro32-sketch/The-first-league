@@ -93,22 +93,39 @@ export default function LineupEditorPage() {
   } | null>(null);
   const [draggingSlot, setDraggingSlot] = useState<number | null>(null);
 
-  const load = useCallback(async () => {
-    setError(null);
+  const load = useCallback(async (attempt = 0): Promise<void> => {
+    if (attempt === 0) setError(null);
     try {
       const res = await fetch("/api/lineup", { cache: "no-store" });
       const json = await res.json().catch(() => ({}));
       if (!res.ok) {
         if (res.status === 401) {
           const meRes = await fetch("/api/auth/me", { cache: "no-store" }).catch(() => null);
-          const me = meRes && meRes.ok ? await meRes.json().catch(() => null) : null;
-          if (!me?.user) {
-            throw new Error("Session could not be confirmed. Please retry.");
+          const meJson = meRes ? await meRes.json().catch(() => null) : null;
+          if (meRes && meRes.ok && !meJson?.user) {
+            throw new Error("Your session is not active. Please sign in again.");
           }
-          throw new Error("Temporary session check issue. Please retry.");
+          if (attempt < 3) {
+            await new Promise((r) => setTimeout(r, 800 * (attempt + 1)));
+            return load(attempt + 1);
+          }
+          throw new Error("Could not confirm your session. Please retry.");
         }
         if (json.error === "NO_CLUB") {
+          const meRes = await fetch("/api/auth/me", { cache: "no-store" }).catch(() => null);
+          const meJson = meRes && meRes.ok ? await meRes.json().catch(() => null) : null;
+          if (meRes && meRes.ok && meJson?.user && !meJson.user.club) {
+            throw new Error("No club is linked to this account. Choose a club first.");
+          }
+          if (attempt < 3) {
+            await new Promise((r) => setTimeout(r, 900 * (attempt + 1)));
+            return load(attempt + 1);
+          }
           throw new Error("Your club could not be loaded right now. Please retry.");
+        }
+        if (res.status >= 500 && attempt < 3) {
+          await new Promise((r) => setTimeout(r, 900 * (attempt + 1)));
+          return load(attempt + 1);
         }
         const detail = json.detail ? ` (${json.detail})` : "";
         throw new Error((json.error || "Failed to load lineup.") + detail);
@@ -117,9 +134,13 @@ export default function LineupEditorPage() {
       setPayload(data);
       hydrateFromPayload(data);
     } catch (e) {
+      if (attempt < 3 && !(e instanceof Error && (e.message.includes("not active") || e.message.includes("No club is linked")))) {
+        await new Promise((r) => setTimeout(r, 900 * (attempt + 1)));
+        return load(attempt + 1);
+      }
       setError(e instanceof Error ? e.message : "Failed to load lineup.");
     } finally {
-      setLoading(false);
+      if (attempt === 0 || true) setLoading(false);
     }
   }, [router]);
 
@@ -518,6 +539,8 @@ export default function LineupEditorPage() {
   }
 
   if (error || !payload) {
+    const needsSignIn = (error || "").toLowerCase().includes("sign in");
+    const noClub = (error || "").toLowerCase().includes("no club");
     return (
       <main className="page-shell min-h-screen flex items-center justify-center">
         <div className="panel max-w-lg p-8 text-center">
@@ -525,7 +548,13 @@ export default function LineupEditorPage() {
           <p className="mt-3 text-sm text-[#ffb0aa]">{error || "Something went wrong."}</p>
           <div className="mt-5 flex justify-center gap-3">
             <button className="btn-secondary px-4 py-2 text-[12px]" onClick={() => { setLoading(true); load(); }}>Retry</button>
-            <button className="btn-primary px-4 py-2 text-[12px]" onClick={() => router.push("/dashboard")}>Dashboard</button>
+            {needsSignIn ? (
+              <button className="btn-primary px-4 py-2 text-[12px]" onClick={() => router.push("/login?next=/dashboard/lineup")}>Sign in</button>
+            ) : noClub ? (
+              <button className="btn-primary px-4 py-2 text-[12px]" onClick={() => router.push("/servers")}>Choose a club</button>
+            ) : (
+              <button className="btn-primary px-4 py-2 text-[12px]" onClick={() => router.push("/dashboard")}>Dashboard</button>
+            )}
           </div>
         </div>
       </main>

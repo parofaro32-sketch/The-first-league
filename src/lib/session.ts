@@ -87,27 +87,45 @@ async function getUserById(userId: string) {
 }
 
 async function getUserFromCookieSession() {
+  let token: string | undefined;
   try {
     const cookieStore = await cookies();
-    const token = cookieStore.get(SESSION_COOKIE)?.value;
-    if (!token) return null;
-
-    const session = await db.session.findUnique({
-      where: { token },
-      select: { id: true, userId: true, expiresAt: true },
-    });
-
-    if (!session) return null;
-
-    if (session.expiresAt.getTime() <= Date.now()) {
-      await db.session.delete({ where: { id: session.id } }).catch(() => {});
-      return null;
-    }
-
-    return getUserById(session.userId);
+    token = cookieStore.get(SESSION_COOKIE)?.value;
   } catch {
+    // Cannot read request cookies in this context.
     return null;
   }
+  if (!token) return null;
+
+  let lastError: unknown = null;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      const session = await db.session.findUnique({
+        where: { token },
+        select: { id: true, userId: true, expiresAt: true },
+      });
+
+      if (!session) return null;
+
+      if (session.expiresAt.getTime() <= Date.now()) {
+        await db.session.delete({ where: { id: session.id } }).catch(() => {});
+        return null;
+      }
+
+      const user = await getUserById(session.userId);
+      return user;
+    } catch (err) {
+      lastError = err;
+      if (attempt < 2) {
+        await new Promise((r) => setTimeout(r, 250 * (attempt + 1)));
+        continue;
+      }
+    }
+  }
+
+  // Transient DB/infra failure: throw so callers return 5xx (retryable)
+  // instead of a false 401 that logs the user out on the client.
+  throw lastError instanceof Error ? lastError : new Error("Session lookup failed");
 }
 
 export async function getCurrentUser() {

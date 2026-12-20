@@ -58,6 +58,7 @@ export default function TransfersPage() {
   const [tab, setTab] = useState<"market" | "incoming" | "outgoing" | "history">("market");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [errorKind, setErrorKind] = useState<"transient" | "no_session" | "no_club" | "other">("other");
   const [myClub, setMyClub] = useState<MyClub | null>(null);
   const [serverName, setServerName] = useState("");
   const [listings, setListings] = useState<Listing[]>([]);
@@ -92,6 +93,16 @@ export default function TransfersPage() {
   const hasLoadedRef = useRef(false);
   const mountedRef = useRef(true);
   const retryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const myClubRef = useRef<MyClub | null>(null);
+
+  // Keep filter refs so load() can be stable (no refetch on every keystroke).
+  const qRef = useRef(q);
+  const posRef = useRef(pos);
+  const sortRef = useRef(sort);
+  useEffect(() => { qRef.current = q; }, [q]);
+  useEffect(() => { posRef.current = pos; }, [pos]);
+  useEffect(() => { sortRef.current = sort; }, [sort]);
+  useEffect(() => { myClubRef.current = myClub; }, [myClub]);
 
   const load = useCallback(async (opts?: { silent?: boolean; retry?: number }) => {
     const silent = !!opts?.silent;
@@ -99,36 +110,122 @@ export default function TransfersPage() {
     if (inFlightRef.current) return;
     inFlightRef.current = true;
     if (!silent) setError(null);
+
+    const scheduleRetry = (ms: number, nextRetry: number) => {
+      if (!mountedRef.current) return;
+      if (retryTimerRef.current) clearTimeout(retryTimerRef.current);
+      retryTimerRef.current = setTimeout(() => { void load({ silent: hasLoadedRef.current, retry: nextRetry }); }, ms);
+    };
+
     try {
       const params = new URLSearchParams();
-      if (q.trim()) params.set("q", q.trim());
-      if (pos) params.set("position", pos);
-      if (sort) params.set("sort", sort);
+      if (qRef.current.trim()) params.set("q", qRef.current.trim());
+      if (posRef.current) params.set("position", posRef.current);
+      if (sortRef.current) params.set("sort", sortRef.current);
+
       const [marketRes, offersRes, histRes] = await Promise.all([
         fetch(`/api/transfer-market?${params.toString()}`, { cache: "no-store" }),
         fetch("/api/transfer-market/offers", { cache: "no-store" }),
         fetch("/api/transfer-market/history?scope=server", { cache: "no-store" }),
       ]);
 
-      const marketJson = await marketRes.json().catch(() => ({}));
+      const marketJson = await marketRes.json().catch(() => ({} as any));
+
       if (!marketRes.ok) {
-        // Never auto-logout. Retry transient/auth/ownership blips.
-        if ((marketRes.status === 401 || marketRes.status === 400 || marketRes.status === 500 || marketRes.status === 503) && retry < 3) {
+        // Transient server error: retry.
+        if (marketRes.status >= 500 && retry < 4) {
           inFlightRef.current = false;
+          scheduleRetry(800 * (retry + 1), retry + 1);
+          return;
+        }
+
+        // Unauthorized: distinguish real no-session from transient auth failure.
+        if (marketRes.status === 401) {
+          const meRes = await fetch("/api/auth/me", { cache: "no-store" }).catch(() => null);
+          const meJson = meRes ? await meRes.json().catch(() => ({} as any)) : null;
+
+          if (meRes && meRes.ok && !meJson?.user) {
+            if (mountedRef.current) {
+              setError("Your session is not active. Please sign in again to continue.");
+              setErrorKind("no_session");
+              setLoading(false);
+            }
+            return;
+          }
+
+          if (meRes && meRes.ok && meJson?.user) {
+            // Session is valid; this was a transient/race 401. Retry.
+            if (retry < 4) {
+              inFlightRef.current = false;
+              scheduleRetry(700 * (retry + 1), retry + 1);
+              return;
+            }
+            if (mountedRef.current) {
+              setError("Temporary session check issue. Please retry.");
+              setErrorKind("transient");
+              setLoading(false);
+            }
+            return;
+          }
+
+          // /api/auth/me was transient/unreachable.
+          if (retry < 4) {
+            inFlightRef.current = false;
+            scheduleRetry(900 * (retry + 1), retry + 1);
+            return;
+          }
           if (mountedRef.current) {
-            retryTimerRef.current = setTimeout(() => { void load({ silent: hasLoadedRef.current, retry: retry + 1 }); }, 1000 * (retry + 1));
+            setError("Could not confirm your session right now. Please retry.");
+            setErrorKind("transient");
+            setLoading(false);
           }
           return;
         }
-        if (marketJson.error === "NO_CLUB") {
-          // Don't bounce the user. Show actionable message and keep trying.
+
+        // No club.
+        if (marketJson?.error === "NO_CLUB") {
+          const meRes = await fetch("/api/auth/me", { cache: "no-store" }).catch(() => null);
+          const meJson = meRes && meRes.ok ? await meRes.json().catch(() => ({} as any)) : null;
+
+          if (meRes && meRes.ok && meJson?.user?.club) {
+            // Auth says club exists but transfer API said NO_CLUB: transient.
+            if (retry < 4) {
+              inFlightRef.current = false;
+              scheduleRetry(800 * (retry + 1), retry + 1);
+              return;
+            }
+          }
+
+          if (meRes && meRes.ok && meJson?.user && !meJson?.user?.club) {
+            if (mountedRef.current) {
+              setError("No club is linked to this account. Choose a club first.");
+              setErrorKind("no_club");
+              setLoading(false);
+            }
+            return;
+          }
+
+          // Unknown/transient.
+          if (retry < 4) {
+            inFlightRef.current = false;
+            scheduleRetry(1000 * (retry + 1), retry + 1);
+            return;
+          }
           if (mountedRef.current) {
-            setError("Club session not ready. Retrying...");
-            retryTimerRef.current = setTimeout(() => { void load({ silent: true, retry: Math.min(retry + 1, 3) }); }, 1500);
+            setError("Your club could not be loaded right now. Please retry.");
+            setErrorKind("transient");
+            setLoading(false);
           }
           return;
         }
-        throw new Error(marketJson.error || "Failed to load transfer market.");
+
+        // Other 4xx/5xx
+        if (retry < 3) {
+          inFlightRef.current = false;
+          scheduleRetry(900 * (retry + 1), retry + 1);
+          return;
+        }
+        throw new Error(marketJson?.error || "Failed to load transfer market.");
       }
 
       if (!mountedRef.current) return;
@@ -137,34 +234,35 @@ export default function TransfersPage() {
       setListings(marketJson.listings || []);
 
       if (offersRes.ok) {
-        const o = await offersRes.json().catch(() => ({}));
+        const o = await offersRes.json().catch(() => ({} as any));
         if (mountedRef.current) setOffers(o.offers || []);
       }
       if (histRes.ok) {
-        const h = await histRes.json().catch(() => ({}));
+        const h = await histRes.json().catch(() => ({} as any));
         if (mountedRef.current) setHistory(h.history || []);
       }
       setError(null);
+      setErrorKind("other");
       hasLoadedRef.current = true;
     } catch (e) {
       if (!mountedRef.current) return;
       // Keep last good data on screen; auto-retry silently.
       if (retry < 3) {
         inFlightRef.current = false;
-        retryTimerRef.current = setTimeout(() => { void load({ silent: hasLoadedRef.current, retry: retry + 1 }); }, 1200 * (retry + 1));
+        scheduleRetry(1200 * (retry + 1), retry + 1);
         return;
       }
       if (!hasLoadedRef.current) {
         setError(e instanceof Error ? e.message : "Failed to load transfer market.");
+        setErrorKind("transient");
       } else {
-        setNotice({ type: "err", text: "Transfer market refresh failed. Showing last data. Retrying..." });
-        retryTimerRef.current = setTimeout(() => { void load({ silent: true, retry: 0 }); }, 4000);
+        setNotice({ type: "err", text: "Transfer market refresh failed. Showing last data." });
       }
     } finally {
       inFlightRef.current = false;
       if (mountedRef.current) setLoading(false);
     }
-  }, [q, pos, sort]);
+  }, []);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -305,7 +403,13 @@ export default function TransfersPage() {
           <p className="mt-3 text-sm text-[#ffb0aa]">{error || "Loading club data..."}</p>
           <div className="mt-5 flex justify-center gap-3">
             <button className="btn-primary px-5 py-3 text-[13px]" onClick={() => { setError(null); setLoading(true); void load({ retry: 0 }); }}>Retry</button>
-            <button className="btn-secondary px-5 py-3 text-[13px]" onClick={() => router.push("/dashboard")}>Dashboard</button>
+            {errorKind === "no_session" ? (
+              <button className="btn-secondary px-5 py-3 text-[13px]" onClick={() => router.push("/login?next=/dashboard/transfers")}>Sign in</button>
+            ) : errorKind === "no_club" ? (
+              <button className="btn-secondary px-5 py-3 text-[13px]" onClick={() => router.push("/servers")}>Choose a club</button>
+            ) : (
+              <button className="btn-secondary px-5 py-3 text-[13px]" onClick={() => router.push("/dashboard")}>Dashboard</button>
+            )}
           </div>
         </div>
       </main>
@@ -366,7 +470,7 @@ export default function TransfersPage() {
             </button>
           ))}
           <div className="ml-auto">
-            <button className="btn-secondary px-4 py-2 text-[12px]" onClick={() => { setLoading(true); load(); }}>Refresh</button>
+            <button className="btn-secondary px-4 py-2 text-[12px]" onClick={() => { void load({ silent: hasLoadedRef.current }); }}>Refresh</button>
           </div>
         </div>
 
@@ -388,7 +492,7 @@ export default function TransfersPage() {
                   <option value="newest">Newest listed</option>
                 </select>
                 <div className="flex gap-2">
-                  <button className="btn-primary px-5 py-3 text-[13px]" onClick={() => { setLoading(true); load(); }}>Apply</button>
+                  <button className="btn-primary px-5 py-3 text-[13px]" onClick={() => { void load({ silent: hasLoadedRef.current }); }}>Apply</button>
                   <button className="btn-secondary px-5 py-3 text-[13px]" onClick={openListModal}>List a player</button>
                 </div>
               </div>

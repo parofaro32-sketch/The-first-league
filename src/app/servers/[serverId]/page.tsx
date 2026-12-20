@@ -93,14 +93,19 @@ export default function ServerClubsPage() {
     if (!currentUser) {
       // Recheck auth once to avoid false login redirects from transient load failures.
       const meRes = await fetch("/api/auth/me", { cache: "no-store" }).catch(() => null);
-      const me = meRes && meRes.ok ? await meRes.json().catch(() => null) : null;
-      if (!me?.user) {
+      const meJson = meRes ? await meRes.json().catch(() => null) : null;
+      if (meRes && meRes.ok && meJson?.user) {
+        // Refresh page state with known auth; user can click again.
+        await load();
+        setNotice({ type: "info", text: "Session confirmed. Please select the club again." });
+        return;
+      }
+      if (meRes && meRes.ok && !meJson?.user) {
         router.push(`/login?next=${encodeURIComponent(`/servers/${serverId}`)}`);
         return;
       }
-      // Refresh page state with known auth; user can click again.
-      await load();
-      setNotice({ type: "info", text: "Session confirmed. Please select the club again." });
+      // Transient auth check failure - do not redirect to login.
+      setNotice({ type: "error", text: "Could not confirm your session right now. Please try again." });
       return;
     }
     if (currentUser.ownedClubId) {
@@ -135,7 +140,14 @@ export default function ServerClubsPage() {
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         if (res.status === 401) {
-          router.push(`/login?next=${encodeURIComponent(`/servers/${serverId}`)}`);
+          const meRes = await fetch("/api/auth/me", { cache: "no-store" }).catch(() => null);
+          const meJson = meRes && meRes.ok ? await meRes.json().catch(() => null) : null;
+          if (meRes && meRes.ok && !meJson?.user) {
+            router.push(`/login?next=${encodeURIComponent(`/servers/${serverId}`)}`);
+            return;
+          }
+          setNotice({ type: "error", text: "Session check failed. Please try claiming again." });
+          setConfirming(false);
           return;
         }
         setNotice({ type: "error", text: data.error || "Failed to claim club." });

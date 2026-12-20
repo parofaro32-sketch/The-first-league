@@ -53,7 +53,13 @@ export async function GET() {
 
     return NextResponse.json({ user: null, configured, authenticated: false, needsProfile: false });
   } catch (error) {
-    logger.error("Auth me error:", error);
-    return NextResponse.json({ user: null, configured: isSupabaseConfigured(), authenticated: false });
+    const message = error instanceof Error ? error.message : String(error);
+    logger.error("api.auth.me: transient auth check failure", { error: message });
+    // Do NOT report authenticated:false on transient DB/infra errors.
+    // That would make the client treat a temporary failure as logout.
+    return NextResponse.json(
+      { error: "Temporary auth check failed. Please retry.", transient: true, configured: isSupabaseConfigured() },
+      { status: 503 }
+    );
   }
 }

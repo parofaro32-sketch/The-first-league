@@ -43,3 +43,10 @@ if (process.env.NODE_ENV !== "production") globalForPrisma.prisma = db;
 export function getDatabaseUrl(): string {
   return databaseUrl;
 }
+
+export function isEphemeralVercelSqlite(): boolean {
+  const envUrl = (process.env.DATABASE_URL || "").trim();
+  const isVercel = !!process.env.VERCEL;
+  const isSqliteFile = !envUrl || envUrl.startsWith("file:");
+  return isVercel && isSqliteFile;
+}

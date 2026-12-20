@@ -21,30 +21,42 @@ export default function NotificationsPage() {
   const [unreadCount, setUnreadCount] = useState(0);
   const [busy, setBusy] = useState<string | null>(null);
 
-  const load = useCallback(async () => {
-    setError(null);
+  const load = useCallback(async (attempt = 0): Promise<void> => {
+    if (attempt === 0) setError(null);
     try {
       const res = await fetch("/api/notifications?limit=100", { cache: "no-store" });
       const json = await res.json().catch(() => ({}));
       if (!res.ok) {
         if (res.status === 401) {
           const meRes = await fetch("/api/auth/me", { cache: "no-store" }).catch(() => null);
-          const me = meRes && meRes.ok ? await meRes.json().catch(() => null) : null;
-          if (!me?.user) {
-            throw new Error("Session could not be confirmed. Please retry.");
+          const meJson = meRes ? await meRes.json().catch(() => null) : null;
+          if (meRes && meRes.ok && !meJson?.user) {
+            throw new Error("Your session is not active. Please sign in again.");
           }
-          throw new Error("Temporary session check issue. Please retry.");
+          if (attempt < 3) {
+            await new Promise((r) => setTimeout(r, 800 * (attempt + 1)));
+            return load(attempt + 1);
+          }
+          throw new Error("Could not confirm your session. Please retry.");
+        }
+        if (res.status >= 500 && attempt < 3) {
+          await new Promise((r) => setTimeout(r, 900 * (attempt + 1)));
+          return load(attempt + 1);
         }
         throw new Error(json.error || "Failed to load notifications.");
       }
       setItems(json.notifications || []);
       setUnreadCount(Number(json.unreadCount || 0));
     } catch (e) {
+      if (attempt < 3 && !(e instanceof Error && e.message.includes("not active"))) {
+        await new Promise((r) => setTimeout(r, 900 * (attempt + 1)));
+        return load(attempt + 1);
+      }
       setError(e instanceof Error ? e.message : "Failed to load notifications.");
     } finally {
       setLoading(false);
     }
-  }, [router]);
+  }, []);
 
   useEffect(() => { load(); }, [load]);
 
@@ -116,7 +128,15 @@ export default function NotificationsPage() {
           </p>
         </div>
 
-        {error && <div className="mt-5 border border-[#ff6a5f]/30 bg-[#ff6a5f]/8 px-4 py-3 text-sm text-[#ffb0aa]">{error}</div>}
+        {error && (
+          <div className="mt-5 border border-[#ff6a5f]/30 bg-[#ff6a5f]/8 px-4 py-3 text-sm text-[#ffb0aa] flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <span>{error}</span>
+            <div className="flex gap-2">
+              <button className="btn-secondary px-3 py-2 text-[11px]" onClick={() => { setLoading(true); void load(0); }}>Retry</button>
+              {error.toLowerCase().includes("sign in") && <button className="btn-primary px-3 py-2 text-[11px]" onClick={() => router.push("/login?next=/dashboard/notifications")}>Sign in</button>}
+            </div>
+          </div>
+        )}
 
         <div className="mt-6 space-y-3">
           {items.length === 0 ? (

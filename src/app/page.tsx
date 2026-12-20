@@ -42,6 +42,35 @@ export default function BootPage() {
   useEffect(() => {
     let cancelled = false;
 
+    async function fetchMeWithRetry(): Promise<any> {
+      for (let attempt = 0; attempt < 4; attempt++) {
+        try {
+          const res = await fetch("/api/auth/me", { cache: "no-store" });
+          const data = await res.json().catch(() => ({}));
+          if (res.ok) return data;
+          // 5xx = transient (DB cold start / connection issue) — retry.
+          if (res.status >= 500 && attempt < 3) {
+            await new Promise((r) => setTimeout(r, 700 * (attempt + 1)));
+            continue;
+          }
+          // 200 with no user is the only definitive "not logged in" case.
+          // Anything else: retry a couple of times then fall back.
+          if (attempt < 3) {
+            await new Promise((r) => setTimeout(r, 700 * (attempt + 1)));
+            continue;
+          }
+          return data;
+        } catch {
+          if (attempt < 3) {
+            await new Promise((r) => setTimeout(r, 700 * (attempt + 1)));
+            continue;
+          }
+          return { user: null, transient: true };
+        }
+      }
+      return { user: null, transient: true };
+    }
+
     async function boot() {
       const minDelay = new Promise((r) => setTimeout(r, 1800));
       try {
@@ -58,24 +87,31 @@ export default function BootPage() {
           return data;
         });
 
-        const mePromise = fetch("/api/auth/me", { cache: "no-store" }).then(async (res) => {
-          const data = await res.json().catch(() => ({ user: null }));
+        const mePromise = (async () => {
+          const data = await fetchMeWithRetry();
           if (!cancelled) setState((s) => (s.done ? s : { ...s, progress: Math.max(s.progress, 84), message: "Restoring manager session..." }));
           return data;
-        });
+        })();
 
         const [_, meData] = await Promise.all([bootstrapPromise, mePromise, minDelay]);
 
         if (cancelled) return;
+
+        // If auth check was transiently unavailable, do not guess logged-out.
+        // Send to menu (which will recheck) rather than forcing a login loop.
+        const hasUser = !!meData?.user;
+        const hasClub = !!meData?.user?.club;
 
         setState((s) => ({ ...s, progress: 100, message: "Welcome to Pitch Dominion.", done: true, error: null }));
 
         // Smooth handoff into the game.
         setTimeout(() => {
           if (cancelled) return;
-          if (meData?.user?.club) {
+          if (hasUser && hasClub) {
             router.replace("/dashboard");
           } else {
+            // Always go to menu; menu handles both logged-in-no-club and logged-out states
+            // without falsely clearing an existing session.
             router.replace("/menu");
           }
         }, 700);

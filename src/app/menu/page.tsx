@@ -51,18 +51,30 @@ export default function MenuPage() {
   useEffect(() => {
     let mounted = true;
     (async () => {
-      try {
-        const res = await fetch("/api/auth/me", { cache: "no-store" });
-        if (res.ok) {
-          const data: MeResponse = await res.json();
-          if (mounted) setUser(data.user ?? null);
+      for (let attempt = 0; attempt < 4; attempt++) {
+        try {
+          const res = await fetch("/api/auth/me", { cache: "no-store" });
+          if (res.ok) {
+            const data: MeResponse = await res.json().catch(() => ({ user: null }));
+            if (mounted) setUser(data.user ?? null);
+            break;
+          }
+          // 5xx or transient: retry. Do not clear user state.
+          if (res.status >= 500 && attempt < 3) {
+            await new Promise((r) => setTimeout(r, 700 * (attempt + 1)));
+            continue;
+          }
+          // Non-OK (non-5xx): keep previous state to avoid transient logout.
+          break;
+        } catch {
+          // Network error: retry, keep previous state.
+          if (attempt < 3) {
+            await new Promise((r) => setTimeout(r, 700 * (attempt + 1)));
+            continue;
+          }
         }
-        // Non-OK response: keep previous state to avoid transient logout.
-      } catch {
-        // Transient network error: keep previous state to avoid transient logout.
-      } finally {
-        if (mounted) setLoading(false);
       }
+      if (mounted) setLoading(false);
     })();
     return () => {
       mounted = false;
