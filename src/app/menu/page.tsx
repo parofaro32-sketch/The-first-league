@@ -53,10 +53,13 @@ export default function MenuPage() {
     (async () => {
       try {
         const res = await fetch("/api/auth/me", { cache: "no-store" });
-        const data: MeResponse = await res.json();
-        if (mounted) setUser(data.user);
+        if (res.ok) {
+          const data: MeResponse = await res.json();
+          if (mounted) setUser(data.user ?? null);
+        }
+        // Non-OK response: keep previous state to avoid transient logout.
       } catch {
-        if (mounted) setUser(null);
+        // Transient network error: keep previous state to avoid transient logout.
       } finally {
         if (mounted) setLoading(false);
       }

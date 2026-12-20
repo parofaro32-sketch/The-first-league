@@ -53,20 +53,29 @@ export default function ServerClubsPage() {
   const [claiming, setClaiming] = useState(false);
   const [notice, setNotice] = useState<{ type: "success" | "error" | "info"; text: string } | null>(null);
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (attempt = 0): Promise<void> => {
     setError(null);
     try {
       const res = await fetch(`/api/servers/${serverId}`, { cache: "no-store" });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         const detail = data.detail ? ` (${data.detail})` : "";
-        throw new Error((data.error || "Failed to load server.") + detail);
+        const msg = (data.error || "Failed to load server.") + detail;
+        if (attempt < 2) {
+          await new Promise((r) => setTimeout(r, 1200));
+          return load(attempt + 1);
+        }
+        throw new Error(msg);
       }
       setServer(data.server);
       setClubs(data.clubs);
       setCurrentUser(data.currentUser);
       // If selected club became taken, keep selection but user will see status.
     } catch (e) {
+      if (attempt < 2) {
+        await new Promise((r) => setTimeout(r, 1200));
+        return load(attempt + 1);
+      }
       setError(e instanceof Error ? e.message : "Failed to load server.");
     } finally {
       setLoading(false);

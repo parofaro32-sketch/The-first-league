@@ -6,8 +6,9 @@ import { ensureBootstrapped } from "@/lib/bootstrap";
 export async function POST() {
   try {
     await ensureBootstrapped();
-    await clearSession();
-    return NextResponse.json({ ok: true });
+    const response = NextResponse.json({ ok: true });
+    await clearSession(response);
+    return response;
   } catch (error) {
     logger.error("Logout error:", error);
     return NextResponse.json({ error: "Failed to log out. Please try again." }, { status: 500 });

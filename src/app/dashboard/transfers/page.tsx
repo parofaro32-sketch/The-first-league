@@ -103,7 +103,12 @@ export default function TransfersPage() {
 
       const marketJson = await marketRes.json().catch(() => ({}));
       if (!marketRes.ok) {
-        if (marketRes.status === 401) { router.replace("/login?next=/dashboard/transfers"); return; }
+        if (marketRes.status === 401) {
+          const meRes = await fetch("/api/auth/me", { cache: "no-store" }).catch(() => null);
+          const me = meRes && meRes.ok ? await meRes.json().catch(() => null) : null;
+          if (!me?.user) { router.replace("/login?next=/dashboard/transfers"); return; }
+          throw new Error("Session check failed. Please retry.");
+        }
         if (marketJson.error === "NO_CLUB") { router.replace("/servers"); return; }
         throw new Error(marketJson.error || "Failed to load transfer market.");
       }

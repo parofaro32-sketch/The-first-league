@@ -84,8 +84,13 @@ export default function DashboardPage() {
         const json = await res.json().catch(() => ({}));
         if (!res.ok) {
           if (res.status === 401) {
-            router.replace("/login?next=/dashboard");
-            return;
+            const meRes = await fetch("/api/auth/me", { cache: "no-store" }).catch(() => null);
+            const me = meRes && meRes.ok ? await meRes.json().catch(() => null) : null;
+            if (!me?.user) {
+              router.replace("/login?next=/dashboard");
+              return;
+            }
+            throw new Error("Session check failed. Please retry.");
           }
           if (json.error === "NO_CLUB") {
             router.replace("/servers");

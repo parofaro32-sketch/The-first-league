@@ -53,7 +53,8 @@ export async function ensureSchemaReady(): Promise<void> {
   await ensureSqliteSchema();
 }
 
-export async function ensureBootstrapped(): Promise<void> {
+export async function ensureBootstrapped(force = false): Promise<void> {
+  if (force) bootstrapPromise = null;
   if (!bootstrapPromise) {
     bootstrapPromise = doBootstrap().catch((err) => {
       // Allow retry on next call if bootstrap failed (e.g. DB not ready yet).

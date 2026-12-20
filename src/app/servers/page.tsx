@@ -23,14 +23,16 @@ export default function ServersPage() {
 
   useEffect(() => {
     let mounted = true;
-    (async () => {
+    let attempts = 0;
+
+    async function load() {
       try {
         const [serversRes, meRes] = await Promise.all([
           fetch("/api/servers", { cache: "no-store" }),
           fetch("/api/auth/me", { cache: "no-store" }),
         ]);
-        const serversData = await serversRes.json();
-        const meData = await meRes.json().catch(() => ({ user: null }));
+        const serversData = await serversRes.json().catch(() => ({}));
+        const meData = meRes.ok ? await meRes.json().catch(() => ({ user: null })) : { user: null };
         if (!serversRes.ok) {
           const detail = serversData.detail ? ` (${serversData.detail})` : "";
           throw new Error((serversData.error || "Failed to load servers.") + detail);
@@ -40,12 +42,21 @@ export default function ServersPage() {
         if (meData.user?.club) {
           setUserClub({ name: meData.user.club.name, serverName: meData.user.club.serverName });
         }
+        setError(null);
       } catch (e) {
-        if (mounted) setError(e instanceof Error ? e.message : "Failed to load servers.");
+        if (!mounted) return;
+        if (attempts < 2) {
+          attempts += 1;
+          setTimeout(() => { if (mounted) void load(); }, 1200);
+          return;
+        }
+        setError(e instanceof Error ? e.message : "Failed to load servers.");
       } finally {
         if (mounted) setLoading(false);
       }
-    })();
+    }
+
+    void load();
     return () => {
       mounted = false;
     };

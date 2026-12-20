@@ -27,7 +27,12 @@ export default function NotificationsPage() {
       const res = await fetch("/api/notifications?limit=100", { cache: "no-store" });
       const json = await res.json().catch(() => ({}));
       if (!res.ok) {
-        if (res.status === 401) { router.replace("/login?next=/dashboard/notifications"); return; }
+        if (res.status === 401) {
+          const meRes = await fetch("/api/auth/me", { cache: "no-store" }).catch(() => null);
+          const me = meRes && meRes.ok ? await meRes.json().catch(() => null) : null;
+          if (!me?.user) { router.replace("/login?next=/dashboard/notifications"); return; }
+          throw new Error("Session check failed. Please retry.");
+        }
         throw new Error(json.error || "Failed to load notifications.");
       }
       setItems(json.notifications || []);

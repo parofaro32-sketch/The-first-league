@@ -12,28 +12,38 @@ export async function GET(
     await ensureBootstrapped();
     const { serverId } = await context.params;
 
-    const [server, user] = await Promise.all([
-      db.server.findUnique({
-        where: { id: serverId },
-        include: {
-          clubs: {
-            orderBy: { sortOrder: "asc" },
-            include: {
-              ownership: {
-                include: {
-                  user: { select: { username: true, managerName: true, email: true } },
+    async function loadServer() {
+      return Promise.all([
+        db.server.findUnique({
+          where: { id: serverId },
+          include: {
+            clubs: {
+              orderBy: { sortOrder: "asc" },
+              include: {
+                ownership: {
+                  include: {
+                    user: { select: { username: true, managerName: true, email: true } },
+                  },
                 },
+                _count: { select: { players: true } },
               },
-              _count: { select: { players: true } },
             },
           },
-        },
-      }),
-      getCurrentUser(),
-    ]);
+        }),
+        getCurrentUser(),
+      ] as const);
+    }
+
+    let [server, user] = await loadServer();
+
+    // Self-heal: if server missing (e.g. ephemeral DB / incomplete bootstrap), retry once.
+    if (!server) {
+      await ensureBootstrapped(true);
+      [server, user] = await loadServer();
+    }
 
     if (!server) {
-      return NextResponse.json({ error: "Server not found." }, { status: 404 });
+      return NextResponse.json({ error: "Server not found. Please refresh the page." }, { status: 404 });
     }
 
     return NextResponse.json({

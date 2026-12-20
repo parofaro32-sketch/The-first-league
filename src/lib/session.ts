@@ -1,11 +1,13 @@
 import crypto from "crypto";
 import { cookies } from "next/headers";
+import { NextResponse } from "next/server";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { isSupabaseConfigured } from "@/lib/supabase/env";
 import { db } from "./db";
 
 export const SESSION_COOKIE = "fm_session";
 const SESSION_DAYS = 30;
+export const SESSION_MAX_AGE_SECONDS = 60 * 60 * 24 * SESSION_DAYS;
 
 export function displayName(user: { managerName?: string | null; username?: string | null; email?: string | null }): string {
   return (
@@ -26,21 +28,37 @@ function sessionExpiry(): Date {
   return d;
 }
 
-export async function createSession(userId: string): Promise<string> {
+export function sessionCookieOptions() {
+  return {
+    httpOnly: true,
+    sameSite: "lax" as const,
+    secure: process.env.NODE_ENV === "production",
+    path: "/",
+    maxAge: SESSION_MAX_AGE_SECONDS,
+  };
+}
+
+export async function createSession(userId: string, response?: NextResponse): Promise<string> {
   const token = newToken();
   const expiresAt = sessionExpiry();
   await db.session.create({
     data: { token, userId, expiresAt },
   });
 
-  const cookieStore = await cookies();
-  cookieStore.set(SESSION_COOKIE, token, {
-    httpOnly: true,
-    sameSite: "lax",
-    secure: process.env.NODE_ENV === "production",
-    path: "/",
-    expires: expiresAt,
-  });
+  const opts = { ...sessionCookieOptions(), expires: expiresAt };
+
+  // Set via cookies() API (Server Components / Route Handlers)
+  try {
+    const cookieStore = await cookies();
+    cookieStore.set(SESSION_COOKIE, token, opts);
+  } catch {
+    // ignore - response cookie below is the critical one for redirects
+  }
+
+  // Also set explicitly on the response when provided (most reliable for redirects)
+  if (response) {
+    response.cookies.set(SESSION_COOKIE, token, opts);
+  }
 
   return token;
 }
@@ -69,27 +87,35 @@ async function getUserById(userId: string) {
 }
 
 async function getUserFromCookieSession() {
-  const cookieStore = await cookies();
-  const token = cookieStore.get(SESSION_COOKIE)?.value;
-  if (!token) return null;
+  try {
+    const cookieStore = await cookies();
+    const token = cookieStore.get(SESSION_COOKIE)?.value;
+    if (!token) return null;
 
-  const session = await db.session.findUnique({
-    where: { token },
-    select: { id: true, userId: true, expiresAt: true },
-  });
+    const session = await db.session.findUnique({
+      where: { token },
+      select: { id: true, userId: true, expiresAt: true },
+    });
 
-  if (!session) return null;
+    if (!session) return null;
 
-  if (session.expiresAt.getTime() <= Date.now()) {
-    await db.session.delete({ where: { id: session.id } }).catch(() => {});
+    if (session.expiresAt.getTime() <= Date.now()) {
+      await db.session.delete({ where: { id: session.id } }).catch(() => {});
+      return null;
+    }
+
+    return getUserById(session.userId);
+  } catch {
     return null;
   }
-
-  return getUserById(session.userId);
 }
 
 export async function getCurrentUser() {
-  // 1) Supabase-authenticated user (email OTP flow)
+  // 1) DB cookie session first (Discord / legacy) - fast, no external network call.
+  const cookieUser = await getUserFromCookieSession();
+  if (cookieUser) return cookieUser;
+
+  // 2) Supabase-authenticated user (email OTP flow)
   const authUser = await getSupabaseAuthUser();
   if (authUser) {
     let user = await db.user.findUnique({
@@ -133,8 +159,7 @@ export async function getCurrentUser() {
     }
   }
 
-  // 2) DB cookie session (Discord OAuth / legacy session)
-  return getUserFromCookieSession();
+  return null;
 }
 
 export async function requireUser() {
@@ -143,7 +168,7 @@ export async function requireUser() {
   return user;
 }
 
-export async function clearSession() {
+export async function clearSession(response?: NextResponse) {
   // Clear DB cookie session
   try {
     const cookieStore = await cookies();
@@ -151,13 +176,16 @@ export async function clearSession() {
     if (token) {
       await db.session.deleteMany({ where: { token } });
     }
-    cookieStore.set(SESSION_COOKIE, "", {
+    const expired = {
       httpOnly: true,
-      sameSite: "lax",
+      sameSite: "lax" as const,
       secure: process.env.NODE_ENV === "production",
       path: "/",
+      maxAge: 0,
       expires: new Date(0),
-    });
+    };
+    cookieStore.set(SESSION_COOKIE, "", expired);
+    if (response) response.cookies.set(SESSION_COOKIE, "", expired);
   } catch {
     // ignore
   }

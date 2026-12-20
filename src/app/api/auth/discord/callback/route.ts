@@ -159,12 +159,11 @@ export async function GET(request: NextRequest) {
       });
     }
 
-    // 4) Create app session (DB cookie)
-    await createSession(user.id);
-
-    // 5) Redirect
+    // 4) Create app session (DB cookie) and attach to redirect response
     const dest = next || (user.ownership?.club ? "/dashboard" : "/servers");
-    return NextResponse.redirect(new URL(dest, origin));
+    const response = NextResponse.redirect(new URL(dest, origin));
+    await createSession(user.id, response);
+    return response;
   } catch (err) {
     logger.error("api.auth.discord.callback: unexpected error", err);
     return redirectLoginError("Discord sign-in failed. Please try again.");
