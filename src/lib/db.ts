@@ -1,6 +1,26 @@
 import { PrismaClient } from "@prisma/client";
 import { logger } from "./logger";
 
+function normalizePostgresUrl(url: string): string {
+  try {
+    const u = new URL(url);
+    // channel_binding=require can hang/break some Prisma/node-postgres setups.
+    if (u.searchParams.get("channel_binding") === "require") {
+      u.searchParams.delete("channel_binding");
+    }
+    if (!u.searchParams.has("connect_timeout")) {
+      u.searchParams.set("connect_timeout", "15");
+    }
+    // For pooled/serverless connections, keep pool timeout bounded so requests fail fast instead of hanging.
+    if (!u.searchParams.has("pool_timeout")) {
+      u.searchParams.set("pool_timeout", "15");
+    }
+    return u.toString();
+  } catch {
+    return url;
+  }
+}
+
 function resolveDatabaseUrl(): string {
   const envUrl = process.env.DATABASE_URL?.trim();
 
@@ -22,7 +42,10 @@ function resolveDatabaseUrl(): string {
     return tmpUrl;
   }
 
-  if (envUrl) return envUrl;
+  if (envUrl) {
+    const isPostgres = envUrl.startsWith("postgres://") || envUrl.startsWith("postgresql://");
+    return isPostgres ? normalizePostgresUrl(envUrl) : envUrl;
+  }
   return "file:./dev.db";
 }
 

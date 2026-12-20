@@ -5,7 +5,10 @@ import { isEphemeralVercelSqlite, getDatabaseUrl } from "@/lib/db";
 
 export async function GET() {
   try {
-    await ensureBootstrapped();
+    const timeout = new Promise<never>((_, reject) =>
+      setTimeout(() => reject(new Error("Bootstrap timed out. Database connection is too slow or unreachable. Check DATABASE_URL.")), 20000)
+    );
+    await Promise.race([ensureBootstrapped(), timeout]);
     const ephemeral = isEphemeralVercelSqlite();
     if (ephemeral) {
       logger.error("api.bootstrap: running on ephemeral Vercel SQLite storage; sessions and club ownership will not persist across instances/cold starts. Configure a persistent Postgres DATABASE_URL.");

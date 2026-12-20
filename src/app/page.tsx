@@ -76,16 +76,28 @@ export default function BootPage() {
       try {
         setState((s) => (s.done ? s : { ...s, progress: 18, message: "Connecting to league servers..." }));
 
-        const bootstrapPromise = fetch("/api/bootstrap", { cache: "no-store" }).then(async (res) => {
-          const data = await res.json().catch(() => ({}));
-          if (!res.ok) {
-            const base = data.error || "Failed to initialize game data.";
-            const detail = typeof data.detail === "string" && data.detail ? ` (${data.detail})` : "";
-            throw new Error(base + detail);
+        const bootstrapPromise = (async () => {
+          const controller = new AbortController();
+          const timeout = setTimeout(() => controller.abort(), 25000);
+          try {
+            const res = await fetch("/api/bootstrap", { cache: "no-store", signal: controller.signal });
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok) {
+              const base = data.error || "Failed to initialize game data.";
+              const detail = typeof data.detail === "string" && data.detail ? ` (${data.detail})` : "";
+              throw new Error(base + detail);
+            }
+            if (!cancelled) setState((s) => (s.done ? s : { ...s, progress: Math.max(s.progress, 62), message: "Loading club databases..." }));
+            return data;
+          } catch (err) {
+            if (err instanceof DOMException && err.name === "AbortError") {
+              throw new Error("Game initialization is taking too long. The database may be unreachable. Check Vercel DATABASE_URL and redeploy.");
+            }
+            throw err;
+          } finally {
+            clearTimeout(timeout);
           }
-          if (!cancelled) setState((s) => (s.done ? s : { ...s, progress: Math.max(s.progress, 62), message: "Loading club databases..." }));
-          return data;
-        });
+        })();
 
         const mePromise = (async () => {
           const data = await fetchMeWithRetry();
