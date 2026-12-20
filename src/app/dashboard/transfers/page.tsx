@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import ClubBadge from "@/components/ClubBadge";
 
@@ -88,8 +88,17 @@ export default function TransfersPage() {
   const [myPlayers, setMyPlayers] = useState<any[]>([]);
   const [myPlayersLoading, setMyPlayersLoading] = useState(false);
 
-  const load = useCallback(async () => {
-    setError(null);
+  const inFlightRef = useRef(false);
+  const hasLoadedRef = useRef(false);
+  const mountedRef = useRef(true);
+  const retryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const load = useCallback(async (opts?: { silent?: boolean; retry?: number }) => {
+    const silent = !!opts?.silent;
+    const retry = opts?.retry ?? 0;
+    if (inFlightRef.current) return;
+    inFlightRef.current = true;
+    if (!silent) setError(null);
     try {
       const params = new URLSearchParams();
       if (q.trim()) params.set("q", q.trim());
@@ -103,39 +112,72 @@ export default function TransfersPage() {
 
       const marketJson = await marketRes.json().catch(() => ({}));
       if (!marketRes.ok) {
-        if (marketRes.status === 401) {
-          const meRes = await fetch("/api/auth/me", { cache: "no-store" }).catch(() => null);
-          const me = meRes && meRes.ok ? await meRes.json().catch(() => null) : null;
-          if (!me?.user) { router.replace("/login?next=/dashboard/transfers"); return; }
-          throw new Error("Session check failed. Please retry.");
+        // Never auto-logout. Retry transient/auth/ownership blips.
+        if ((marketRes.status === 401 || marketRes.status === 400 || marketRes.status === 500 || marketRes.status === 503) && retry < 3) {
+          inFlightRef.current = false;
+          if (mountedRef.current) {
+            retryTimerRef.current = setTimeout(() => { void load({ silent: hasLoadedRef.current, retry: retry + 1 }); }, 1000 * (retry + 1));
+          }
+          return;
         }
-        if (marketJson.error === "NO_CLUB") { router.replace("/servers"); return; }
+        if (marketJson.error === "NO_CLUB") {
+          // Don't bounce the user. Show actionable message and keep trying.
+          if (mountedRef.current) {
+            setError("Club session not ready. Retrying...");
+            retryTimerRef.current = setTimeout(() => { void load({ silent: true, retry: Math.min(retry + 1, 3) }); }, 1500);
+          }
+          return;
+        }
         throw new Error(marketJson.error || "Failed to load transfer market.");
       }
+
+      if (!mountedRef.current) return;
       setMyClub(marketJson.myClub);
       setServerName(marketJson.server?.name || "");
       setListings(marketJson.listings || []);
 
       if (offersRes.ok) {
         const o = await offersRes.json().catch(() => ({}));
-        setOffers(o.offers || []);
+        if (mountedRef.current) setOffers(o.offers || []);
       }
       if (histRes.ok) {
         const h = await histRes.json().catch(() => ({}));
-        setHistory(h.history || []);
+        if (mountedRef.current) setHistory(h.history || []);
       }
+      setError(null);
+      hasLoadedRef.current = true;
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Failed to load transfer market.");
+      if (!mountedRef.current) return;
+      // Keep last good data on screen; auto-retry silently.
+      if (retry < 3) {
+        inFlightRef.current = false;
+        retryTimerRef.current = setTimeout(() => { void load({ silent: hasLoadedRef.current, retry: retry + 1 }); }, 1200 * (retry + 1));
+        return;
+      }
+      if (!hasLoadedRef.current) {
+        setError(e instanceof Error ? e.message : "Failed to load transfer market.");
+      } else {
+        setNotice({ type: "err", text: "Transfer market refresh failed. Showing last data. Retrying..." });
+        retryTimerRef.current = setTimeout(() => { void load({ silent: true, retry: 0 }); }, 4000);
+      }
     } finally {
-      setLoading(false);
+      inFlightRef.current = false;
+      if (mountedRef.current) setLoading(false);
     }
-  }, [q, pos, sort, router]);
+  }, [q, pos, sort]);
 
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    mountedRef.current = true;
+    void load();
+    return () => {
+      mountedRef.current = false;
+      if (retryTimerRef.current) clearTimeout(retryTimerRef.current);
+    };
+  }, [load]);
 
   // Refresh periodically so other managers' actions show up
   useEffect(() => {
-    const t = setInterval(() => { load(); }, 15000);
+    const t = setInterval(() => { void load({ silent: true }); }, 15000);
     return () => clearInterval(t);
   }, [load]);
 
@@ -252,16 +294,19 @@ export default function TransfersPage() {
     } finally { setBusy(null); }
   }
 
-  if (loading) {
+  if (loading && !myClub) {
     return <main className="page-shell min-h-screen flex items-center justify-center"><p className="text-[#98a8a0]">Loading transfer market...</p></main>;
   }
-  if (error || !myClub) {
+  if (!myClub) {
     return (
       <main className="page-shell min-h-screen flex items-center justify-center">
         <div className="panel max-w-lg p-8 text-center">
           <p className="font-display text-2xl font-800 uppercase text-[#f2f7f4]">Transfer market unavailable</p>
-          <p className="mt-3 text-sm text-[#ffb0aa]">{error || "Something went wrong."}</p>
-          <button className="btn-primary mt-5 px-5 py-3 text-[13px]" onClick={() => window.location.reload()}>Retry</button>
+          <p className="mt-3 text-sm text-[#ffb0aa]">{error || "Loading club data..."}</p>
+          <div className="mt-5 flex justify-center gap-3">
+            <button className="btn-primary px-5 py-3 text-[13px]" onClick={() => { setError(null); setLoading(true); void load({ retry: 0 }); }}>Retry</button>
+            <button className="btn-secondary px-5 py-3 text-[13px]" onClick={() => router.push("/dashboard")}>Dashboard</button>
+          </div>
         </div>
       </main>
     );

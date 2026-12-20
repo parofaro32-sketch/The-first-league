@@ -30,8 +30,10 @@ export default function NotificationsPage() {
         if (res.status === 401) {
           const meRes = await fetch("/api/auth/me", { cache: "no-store" }).catch(() => null);
           const me = meRes && meRes.ok ? await meRes.json().catch(() => null) : null;
-          if (!me?.user) { router.replace("/login?next=/dashboard/notifications"); return; }
-          throw new Error("Session check failed. Please retry.");
+          if (!me?.user) {
+            throw new Error("Session could not be confirmed. Please retry.");
+          }
+          throw new Error("Temporary session check issue. Please retry.");
         }
         throw new Error(json.error || "Failed to load notifications.");
       }
