@@ -13,7 +13,11 @@ function isSqliteUrl(url: string): boolean {
   return url.startsWith("file:");
 }
 
-function newId(): string {
+function newId(stableKey?: string): string {
+  if (stableKey) {
+    // Deterministic ID for bootstrap/seed entities so no-DB fallback resets recreate the same world.
+    return "pd_" + crypto.createHash("sha256").update("pitchdominion:v1:" + stableKey).digest("hex").slice(0, 24);
+  }
   return crypto.randomUUID();
 }
 
@@ -147,7 +151,7 @@ async function doBootstrap(): Promise<void> {
       where: { slug: serverDef.slug },
       update: { name: serverDef.name, sortOrder: serverDef.sortOrder },
       create: {
-        id: newId(),
+        id: newId("server:" + serverDef.slug),
         name: serverDef.name,
         slug: serverDef.slug,
         sortOrder: serverDef.sortOrder,
@@ -199,7 +203,7 @@ async function doBootstrap(): Promise<void> {
         continue;
       }
       clubsToCreate.push({
-        id: newId(),
+        id: newId("club:" + server.id + ":" + c.name),
         serverId: server.id,
         name: c.name,
         shortName: c.shortName,
@@ -240,7 +244,7 @@ async function doBootstrap(): Promise<void> {
 
         const squad = generateSquadForClub(club.id, sIdx, Math.max(0, club.sortOrder - 1));
         const playerRows = squad.map((p) => ({
-          id: newId(),
+          id: newId("player:" + club.id + ":" + p.sortOrder + ":" + p.firstName + ":" + p.lastName),
           clubId: club.id,
           firstName: p.firstName,
           lastName: p.lastName,
@@ -321,7 +325,7 @@ async function ensureFreeAgents(): Promise<void> {
       if (existingKeys.has(key)) continue;
       existingKeys.add(key);
       rows.push({
-        id: newId(),
+        id: newId("fa:" + server.id + ":" + g.firstName + ":" + g.lastName + ":" + g.age + ":" + g.mainPosition),
         serverId: server.id,
         firstName: g.firstName,
         lastName: g.lastName,
@@ -451,20 +455,20 @@ export async function createDefaultLineup(clubId: string): Promise<void> {
 
   await db.lineup.create({
     data: {
-      id: newId(),
+      id: newId("lineup:" + clubId),
       clubId,
       formation: DEFAULT_FORMATION_ID,
       slots: {
         create: [
           ...starters.map((s) => ({
-            id: newId(),
+            id: newId("ls:" + clubId + ":STARTER:" + s.slotIndex + ":" + s.playerId),
             playerId: s.playerId,
             slotType: "STARTER",
             slotIndex: s.slotIndex,
             position: s.position,
           })),
           ...benchPlayers.map((p, idx) => ({
-            id: newId(),
+            id: newId("ls:" + clubId + ":BENCH:" + idx + ":" + p.id),
             playerId: p.id,
             slotType: "BENCH",
             slotIndex: idx,
