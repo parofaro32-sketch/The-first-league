@@ -209,6 +209,9 @@ export default function DashboardPage() {
       const res = await fetch("/api/clubs/resign", { method: "POST" });
       const json = await res.json().catch(() => ({}));
       if (!res.ok) { setNotice(json.error || "Failed to resign."); return; }
+      if (typeof json?.recoveryToken === "string") {
+        try { localStorage.setItem("pd_recovery_v1", json.recoveryToken); } catch {}
+      }
       router.push("/servers");
       router.refresh();
     } catch {

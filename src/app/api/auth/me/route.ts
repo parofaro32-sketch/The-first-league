@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { getCurrentUser, getSupabaseAuthUser, displayName } from "@/lib/session";
+import { getCurrentUser, getSupabaseAuthUser, displayName, buildRecoveryTokenForUser, syncRecoveryCookieFromUser } from "@/lib/session";
 import { logger } from "@/lib/logger";
 import { ensureSchemaReady } from "@/lib/bootstrap";
 import { isSupabaseConfigured } from "@/lib/supabase/env";
@@ -12,6 +12,11 @@ export async function GET() {
     const user = await getCurrentUser();
 
     if (user) {
+      // Keep signed recovery cookie in sync (ultra-backup for no-DATABASE_URL mode).
+      await syncRecoveryCookieFromUser(user);
+
+      const recoveryToken = buildRecoveryTokenForUser(user);
+
       return NextResponse.json({
         user: {
           id: user.id,
@@ -36,6 +41,7 @@ export async function GET() {
         configured,
         authenticated: true,
         needsProfile: false,
+        recoveryToken: recoveryToken ?? undefined,
       });
     }
 

@@ -155,6 +155,9 @@ export default function ServerClubsPage() {
         await load();
         return;
       }
+      if (typeof data?.recoveryToken === "string") {
+        try { localStorage.setItem("pd_recovery_v1", data.recoveryToken); } catch {}
+      }
       setConfirming(false);
       setNotice({ type: "success", text: `You are now the manager of ${selectedClub.name}. Redirecting to your dashboard...` });
       // Hard navigate to dashboard so the new ownership is picked up cleanly.

@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
-import { getCurrentUser } from "@/lib/session";
+import { getCurrentUser, syncRecoveryCookieFromUser, buildRecoveryTokenForUser } from "@/lib/session";
 import { Prisma } from "@prisma/client";
 import { ensureBootstrapped } from "@/lib/bootstrap";
 import { logger } from "@/lib/logger";
@@ -98,7 +98,22 @@ export async function POST(request: Request) {
       );
     }
 
-    return NextResponse.json({ ok: true, club: result.club });
+    const recoveryPayload = {
+      id: user.id,
+      discordId: user.discordId,
+      managerName: user.managerName,
+      username: user.username,
+      email: user.email,
+      ownership: { clubId: result.club.id },
+    };
+    const response = NextResponse.json({
+      ok: true,
+      club: result.club,
+      recoveryToken: buildRecoveryTokenForUser(recoveryPayload) ?? undefined,
+    });
+    // Persist ownership in the signed recovery cookie (ultra-backup for no-DATABASE_URL mode).
+    await syncRecoveryCookieFromUser(recoveryPayload, response);
+    return response;
   } catch (error) {
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
       // Unique constraint violation from race condition.

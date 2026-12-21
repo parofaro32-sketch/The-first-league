@@ -20,6 +20,20 @@ type BootState = {
   error: string | null;
 };
 
+const RECOVERY_KEY = "pd_recovery_v1";
+
+function saveRecoveryToken(token: unknown) {
+  if (typeof token === "string" && token.length > 20) {
+    try { localStorage.setItem(RECOVERY_KEY, token); } catch {}
+  }
+}
+function readRecoveryToken(): string | null {
+  try { return localStorage.getItem(RECOVERY_KEY); } catch { return null; }
+}
+function clearRecoveryToken() {
+  try { localStorage.removeItem(RECOVERY_KEY); } catch {}
+}
+
 export default function BootPage() {
   const router = useRouter();
   const [state, setState] = useState<BootState>({
@@ -124,8 +138,43 @@ export default function BootPage() {
         const [_, meData] = await Promise.all([bootstrapPromise, mePromise, minDelay]);
 
         if (cancelled) return;
-        const hasUser = !!meData?.user;
-        const hasClub = !!meData?.user?.club;
+        let finalMe = meData;
+        if (finalMe?.recoveryToken) saveRecoveryToken(finalMe.recoveryToken);
+
+        let hasUser = !!finalMe?.user;
+        let hasClub = !!finalMe?.user?.club;
+
+        // Ultra-backup: if server says not authenticated (e.g. ephemeral DB reset
+        // wiped session cookie mapping), try restoring from localStorage token.
+        if (!hasUser && !finalMe?.transient) {
+          const localToken = readRecoveryToken();
+          if (localToken) {
+            try {
+              setState((st) => (st.done ? st : { ...st, progress: Math.max(st.progress, 90), message: "Restoring your club..." }));
+              const ac = new AbortController();
+              const t = setTimeout(() => ac.abort(), 12000);
+              const r = await fetch("/api/auth/restore", {
+                method: "POST",
+                headers: { "content-type": "application/json" },
+                body: JSON.stringify({ recoveryToken: localToken }),
+                cache: "no-store",
+                signal: ac.signal,
+              }).finally(() => clearTimeout(t));
+              const restored = await r.json().catch(() => null);
+              if (restored?.authenticated && restored?.user) {
+                finalMe = restored;
+                if (restored.recoveryToken) saveRecoveryToken(restored.recoveryToken);
+                hasUser = true;
+                hasClub = !!restored.user?.club;
+              } else if (r.ok && !restored?.authenticated) {
+                // Token was invalid/expired - clear it.
+                clearRecoveryToken();
+              }
+            } catch {
+              // ignore - fall back to menu
+            }
+          }
+        }
 
         setState((s) => ({ ...s, progress: 100, message: "Welcome to Pitch Dominion.", done: true, error: null }));
 

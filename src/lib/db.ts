@@ -33,7 +33,17 @@ function normalizePostgresUrl(url: string): string {
 
 function ensureSeedSqlite(targetPath: string): void {
   try {
-    if (fs.existsSync(targetPath)) return;
+    if (fs.existsSync(targetPath)) {
+      // If the file exists but is clearly broken (empty/tiny), replace it.
+      try {
+        const stat = fs.statSync(targetPath);
+        if (stat.size > 4096) return;
+        logger.warn("db.ensureSeedSqlite: existing DB file is suspiciously small, replacing with seed", { targetPath, size: stat.size });
+        fs.unlinkSync(targetPath);
+      } catch {
+        return;
+      }
+    }
     const candidates = [
       path.join(process.cwd(), "prisma", "seed.db"),
       path.join(process.cwd(), "data", "seed.db"),
@@ -45,7 +55,10 @@ function ensureSeedSqlite(targetPath: string): void {
       return;
     }
     fs.mkdirSync(path.dirname(targetPath), { recursive: true });
-    fs.copyFileSync(seedPath, targetPath);
+    // Copy to a temp file then rename for atomicity.
+    const tmp = targetPath + ".tmp-" + process.pid + "-" + Date.now();
+    fs.copyFileSync(seedPath, tmp);
+    fs.renameSync(tmp, targetPath);
     logger.info("db.ensureSeedSqlite: copied pre-seeded SQLite DB to runtime path", { seedPath, targetPath });
   } catch (err) {
     logger.warn("db.ensureSeedSqlite: failed to copy seed DB (bootstrap will seed from scratch)", {

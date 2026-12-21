@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import ClubBadge from "@/components/ClubBadge";
+import { saveRecoveryToken, tryRestoreAuthFromLocalToken } from "@/lib/client-recovery";
 
 type ClubInfo = {
   id: string; name: string; abbreviation: string; primaryColor: string; secondaryColor: string;
@@ -27,20 +28,28 @@ export default function MenuPage() {
   useEffect(() => {
     let mounted = true;
     (async () => {
+      let me: any = null;
       for (let attempt = 0; attempt < 4; attempt++) {
         try {
           const res = await fetch("/api/auth/me", { cache: "no-store" });
+          const data = await res.json().catch(() => ({ user: null }));
           if (res.ok) {
-            const data = await res.json().catch(() => ({ user: null }));
-            if (mounted) setUser(data.user ?? null);
+            me = data;
             break;
           }
           if (res.status >= 500 && attempt < 3) { await new Promise((r) => setTimeout(r, 700 * (attempt + 1))); continue; }
+          me = data;
           break;
         } catch {
           if (attempt < 3) { await new Promise((r) => setTimeout(r, 700 * (attempt + 1))); continue; }
         }
       }
+      if (me?.recoveryToken) saveRecoveryToken(me.recoveryToken);
+      if (!me?.user && !me?.transient) {
+        const restored = await tryRestoreAuthFromLocalToken();
+        if (restored?.user) me = restored;
+      }
+      if (mounted) setUser(me?.user ?? null);
       if (mounted) setLoading(false);
     })();
     return () => { mounted = false; };
