@@ -3,6 +3,7 @@ import { db } from "@/lib/db";
 import { ensureBootstrapped } from "@/lib/bootstrap";
 import { getCurrentUser } from "@/lib/session";
 import { logger } from "@/lib/logger";
+import { parsePlaystyles, playstyleDisplayName } from "@/lib/playstyles";
 // hidden attributes are not exposed in public market responses
 
 export async function GET(request: Request) {
@@ -62,6 +63,7 @@ export async function GET(request: Request) {
         ovr: l.player.ovr,
         mainPosition: l.player.mainPosition,
         secondaryPosition: l.player.secondaryPosition,
+        playstyles: parsePlaystyles((l.player as any).playstyles).map((id) => playstyleDisplayName(id)),
       },
       sellerClub: l.sellerClub,
       isMine: l.sellerClubId === myClub.id,

@@ -4,6 +4,7 @@ import { getCurrentUser } from "@/lib/session";
 import { getFormation } from "@/lib/formations";
 import { createDefaultLineup, ensureBootstrapped } from "@/lib/bootstrap";
 import { logger } from "@/lib/logger";
+import { parsePlaystyles, playstyleDisplayName } from "@/lib/playstyles";
 
 type StarterInput = {
   slotIndex: number;
@@ -99,6 +100,7 @@ export async function GET() {
         defending: p.defending,
         physical: p.physical,
         goalkeeping: p.goalkeeping,
+        playstyles: parsePlaystyles((p as any).playstyles).map((id) => playstyleDisplayName(id)),
       })),
       lineup: lineup
         ? {

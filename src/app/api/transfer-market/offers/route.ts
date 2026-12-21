@@ -4,6 +4,7 @@ import { ensureBootstrapped } from "@/lib/bootstrap";
 import { getCurrentUser, displayName } from "@/lib/session";
 import { logger } from "@/lib/logger";
 import { formatEuro, derivePotential } from "@/lib/transfer-market";
+import { parseMoneyInput } from "@/lib/money";
 
 export async function GET(request: Request) {
   try {
@@ -41,8 +42,19 @@ export async function GET(request: Request) {
       take: 100,
     });
 
+    const negotiations = await db.contractNegotiation.findMany({
+      where: { transferOfferId: { in: offers.map((o) => o.id) }, context: "TRANSFER" },
+      orderBy: { createdAt: "desc" },
+    });
+    const latestNegByOffer = new Map<string, any>();
+    for (const n of negotiations) {
+      if (n.transferOfferId && !latestNegByOffer.has(n.transferOfferId)) latestNegByOffer.set(n.transferOfferId, n);
+    }
+
     return NextResponse.json({
-      offers: offers.map((o) => ({
+      offers: offers.map((o) => {
+        const latestNeg = latestNegByOffer.get(o.id);
+        return ({
         id: o.id,
         listingId: o.listingId,
         listingStatus: o.listing.status,
@@ -78,7 +90,21 @@ export async function GET(request: Request) {
           evaluationScore: o.contractOffers[0].evaluationScore,
           createdAt: o.contractOffers[0].createdAt,
         } : null,
-      })),
+        latestNegotiation: latestNeg ? {
+          decision: latestNeg.decision,
+          reason: latestNeg.reason,
+          score: latestNeg.score,
+          counterOffer: latestNeg.counterWeeklyWage != null ? {
+            weeklyWage: latestNeg.counterWeeklyWage,
+            signingBonus: latestNeg.counterSigningBonus ?? 0,
+            guaranteedMatches: latestNeg.counterGuaranteedMatches ?? 0,
+            contractLength: latestNeg.counterContractLength ?? 1,
+            squadRole: latestNeg.counterSquadRole ?? "rotation",
+          } : null,
+          createdAt: latestNeg.createdAt,
+        } : null,
+      });
+      }),
     });
   } catch (error) {
     logger.error("api.transfer_market.offers.get: failed", error);
@@ -94,10 +120,10 @@ export async function POST(request: Request) {
 
     const body = await request.json().catch(() => ({}));
     const listingId = typeof body?.listingId === "string" ? body.listingId : "";
-    const fee = Number(body?.fee);
+    const fee = parseMoneyInput(body?.fee);
 
     if (!listingId) return NextResponse.json({ error: "Missing listingId." }, { status: 400 });
-    if (!Number.isInteger(fee) || fee <= 0) return NextResponse.json({ error: "Offer fee must be a positive whole number (euros)." }, { status: 400 });
+    if (fee === null || !Number.isInteger(fee) || fee <= 0) return NextResponse.json({ error: "Offer fee must be a valid positive amount (e.g. 500k, 1m, 2500000)." }, { status: 400 });
     if (fee > 2_000_000_000) return NextResponse.json({ error: "Offer fee is too large." }, { status: 400 });
 
     const ownership = await db.clubOwnership.findUnique({
@@ -195,6 +221,7 @@ export async function POST(request: Request) {
             buyerClubId: ownership.clubId,
             buyerClubName: ownership.club.name,
             fee,
+            href: "/dashboard/transfers",
           }),
         },
       });

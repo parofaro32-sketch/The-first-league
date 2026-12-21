@@ -1,6 +1,8 @@
 import crypto from "crypto";
 import { db } from "./db";
-import { evaluateContractOffer, isSquadRole, type SquadRole } from "./transfer-market";
+import { evaluateContractOffer, type SquadRole } from "./transfer-market";
+import { personalityFromRow } from "./player-personality";
+import { parsePlaystyles, playstyleDisplayName } from './playstyles';
 
 export function newId(): string {
   return crypto.randomUUID();
@@ -30,6 +32,7 @@ export function buildScoutingReport(agent: {
   defending: number;
   physical: number;
   goalkeeping: number;
+  playstyles?: string | null;
 }) {
   const attrs = agent.mainPosition === "GK"
     ? [
@@ -52,6 +55,9 @@ export function buildScoutingReport(agent: {
   const risks = agent.age >= 32 ? ["Age profile limits long-term resale value."] : agent.age <= 20 ? ["Still raw and needs development time."] : [];
   if (agent.potential > agent.ovr + 6) risks.push("Development upside is significant if given minutes.");
 
+  const playstyleIds = parsePlaystyles(agent.playstyles);
+  const playstyleNames = playstyleIds.map(playstyleDisplayName);
+
   const summary = agent.ovr >= 78
     ? `${agent.firstName} ${agent.lastName} looks ready to contribute now as a ${agent.mainPosition}. ${strengths.join(" and ")} stand out.`
     : agent.potential >= agent.ovr + 7
@@ -71,6 +77,8 @@ export function buildScoutingReport(agent: {
     summary,
     strengths,
     risks,
+    playstyles: playstyleNames,
+    playstyleIds,
   };
 }
 
@@ -96,7 +104,7 @@ export async function processDueScoutingJobs(limit = 20): Promise<number> {
         });
         if (!fresh || fresh.status !== "PENDING") return;
 
-        const report = buildScoutingReport(fresh.freeAgent);
+        const report = buildScoutingReport(fresh.freeAgent as any);
         const reportJson = JSON.stringify(report);
 
         await tx.scoutingJob.update({
@@ -160,7 +168,11 @@ function positionGroup(pos: string): string {
 }
 
 export function evaluateFreeAgentContract(input: {
-  agent: { ovr: number; age: number; potential: number; mainPosition: string; secondaryPosition: string };
+  agent: {
+    id?: string;
+    ovr: number; age: number; potential: number; mainPosition: string; secondaryPosition: string;
+    ambition?: number; loyalty?: number; professionalism?: number; wageDemand?: number; playingTimeDemand?: number; developmentFocus?: number; competitiveDrive?: number; roleAmbition?: number; contractSecurity?: number; riskTolerance?: number; signingBonusValue?: number; negotiationPatience?: number;
+  };
   clubPlayers: Array<{ ovr: number; mainPosition: string; secondaryPosition: string }>;
   clubBudget: number;
   weeklyWage: number;
@@ -168,16 +180,24 @@ export function evaluateFreeAgentContract(input: {
   guaranteedMatches: number;
   contractLength: number;
   squadRole: SquadRole;
+  previousOffersCount?: number;
+  previousBestScore?: number;
 }) {
   const avg = clubAverageOvr(input.clubPlayers);
   const depth = positionDepth(input.clubPlayers, input.agent.mainPosition);
-  // Reuse the existing deterministic evaluation by shaping the data.
-  const result = evaluateContractOffer({
+  const personality = personalityFromRow(input.agent as any, input.agent.id || `${input.agent.ovr}-${input.agent.age}-${input.agent.mainPosition}`, {
+    ovr: input.agent.ovr, age: input.agent.age, potential: input.agent.potential, position: input.agent.mainPosition,
+  });
+
+  return evaluateContractOffer({
     player: {
+      id: input.agent.id,
       ovr: input.agent.ovr,
       age: input.agent.age,
+      potential: input.agent.potential,
       mainPosition: input.agent.mainPosition,
       secondaryPosition: input.agent.secondaryPosition,
+      personality,
     },
     currentClub: { id: "free-agent", name: "Free Agency", budget: 0, avgOvr: avg - 1 },
     buyerClub: { id: "club", name: "Club", budget: input.clubBudget, avgOvr: avg, positionDepth: depth },
@@ -186,31 +206,8 @@ export function evaluateFreeAgentContract(input: {
     guaranteedMatches: input.guaranteedMatches,
     contractLength: input.contractLength,
     squadRole: input.squadRole,
+    previousOffersCount: input.previousOffersCount,
+    previousBestScore: input.previousBestScore,
+    isFreeAgent: true,
   });
-
-  // Small free-agent adjustment: no transfer-fee friction, but ambition still matters.
-  let score = result.score;
-  const reasons = [...result.reasons];
-  const positives = [...result.positives];
-
-  if (input.agent.potential > input.agent.ovr + 7 && input.squadRole === "prospect") {
-    score = Math.min(100, score + 4);
-    positives.push("The role supports my development.");
-  }
-  if (input.agent.age >= 30 && input.contractLength <= 1) {
-    score = Math.max(0, score - 4);
-    reasons.push("I want more contract security at this stage.");
-  }
-  if (input.weeklyWage < 1000) {
-    score = Math.min(score, 20);
-  }
-
-  const accepted = score >= 55 && input.weeklyWage >= 1000;
-  return {
-    accepted,
-    score: Math.max(0, Math.min(100, score)),
-    reasons: accepted ? positives.slice(0, 2) : (reasons.length ? reasons.slice(0, 3) : ["The offer is not convincing enough."]),
-    positives,
-    expectedWage: result.expectedWage,
-  };
 }

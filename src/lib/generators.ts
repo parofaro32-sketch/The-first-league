@@ -16,6 +16,21 @@ export type Position =
   | "RW"
   | "ST";
 
+export interface GeneratedPersonality {
+  ambition: number;
+  loyalty: number;
+  professionalism: number;
+  wageDemand: number;
+  playingTimeDemand: number;
+  developmentFocus: number;
+  competitiveDrive: number;
+  roleAmbition: number;
+  contractSecurity: number;
+  riskTolerance: number;
+  signingBonusValue: number;
+  negotiationPatience: number;
+}
+
 export interface GeneratedPlayer {
   firstName: string;
   lastName: string;
@@ -32,6 +47,8 @@ export interface GeneratedPlayer {
   physical: number;
   goalkeeping: number;
   sortOrder: number;
+  personality: GeneratedPersonality;
+  playstyles: string[];
 }
 
 export interface GeneratedClub {
@@ -367,6 +384,139 @@ function buildAttributes(rng: () => number, main: Position, ovr: number) {
   };
 }
 
+
+
+function generatePersonalityInline(rng: () => number, ctx: { ovr: number; age: number; potential: number }): GeneratedPersonality {
+  const age = ctx.age;
+  const ovr = ctx.ovr;
+  const potentialGap = Math.max(0, ctx.potential - ctx.ovr);
+  const r = (min: number, max: number) => Math.floor(rng() * (max - min + 1)) + min;
+  const clampN = (n: number, min: number, max: number) => Math.max(min, Math.min(max, n));
+  const ambition = clampN(r(25, 95) + (ovr >= 78 ? r(0, 8) : 0), 1, 99);
+  const loyalty = clampN(r(20, 95) - (ambition > 80 ? r(0, 10) : 0), 1, 99);
+  const professionalism = clampN(r(30, 95) + (age >= 28 ? r(0, 6) : 0), 1, 99);
+  const wageDemand = clampN(r(20, 90) + (ovr >= 80 ? r(2, 12) : 0) + (ambition > 75 ? r(0, 6) : 0), 1, 99);
+  const playingTimeDemand = clampN(r(25, 95) + (ovr >= 78 ? r(0, 10) : 0) - (age >= 33 ? r(0, 8) : 0), 1, 99);
+  const developmentFocus = clampN(r(15, 95) + (age <= 23 ? r(10, 25) : 0) + (potentialGap >= 6 ? r(5, 15) : 0) - (age >= 30 ? r(5, 20) : 0), 1, 99);
+  const competitiveDrive = clampN(r(20, 95) + (ambition > 70 ? r(0, 10) : 0), 1, 99);
+  const roleAmbition = clampN(r(20, 95) + (ovr >= 80 ? r(0, 10) : 0), 1, 99);
+  const contractSecurity = clampN(r(20, 95) + (age >= 30 ? r(5, 18) : 0) - (age <= 21 ? r(0, 10) : 0), 1, 99);
+  const riskTolerance = clampN(r(15, 90) + (age <= 24 ? r(0, 12) : 0) - (age >= 31 ? r(0, 10) : 0), 1, 99);
+  const signingBonusValue = clampN(r(15, 90) + (wageDemand < 40 ? r(0, 10) : 0), 1, 99);
+  const negotiationPatience = clampN(r(20, 95) + (professionalism > 65 ? r(0, 8) : 0), 1, 99);
+  return { ambition, loyalty, professionalism, wageDemand, playingTimeDemand, developmentFocus, competitiveDrive, roleAmbition, contractSecurity, riskTolerance, signingBonusValue, negotiationPatience };
+}
+
+type PlaystyleCandidate = { id: string; category: string; positions: 'OUTFIELD' | 'GK' | 'ANY' };
+const PLAYSTYLE_CANDIDATES: PlaystyleCandidate[] = [
+  { id: 'first_touch', category: 'Technical', positions: 'OUTFIELD' },
+  { id: 'press_resistant', category: 'Technical', positions: 'OUTFIELD' },
+  { id: 'tempo_controller', category: 'Passing', positions: 'OUTFIELD' },
+  { id: 'incisive_passer', category: 'Passing', positions: 'OUTFIELD' },
+  { id: 'switch_master', category: 'Passing', positions: 'OUTFIELD' },
+  { id: 'dead_ball_specialist', category: 'Passing', positions: 'OUTFIELD' },
+  { id: 'clinical_finisher', category: 'Shooting', positions: 'OUTFIELD' },
+  { id: 'power_shot', category: 'Shooting', positions: 'OUTFIELD' },
+  { id: 'finesse_shot', category: 'Shooting', positions: 'OUTFIELD' },
+  { id: 'aerial_finisher', category: 'Shooting', positions: 'OUTFIELD' },
+  { id: 'explosive_sprint', category: 'Pace', positions: 'OUTFIELD' },
+  { id: 'channel_runner', category: 'Pace', positions: 'OUTFIELD' },
+  { id: 'close_control', category: 'Dribbling', positions: 'OUTFIELD' },
+  { id: 'flair_dribbler', category: 'Dribbling', positions: 'OUTFIELD' },
+  { id: 'wing_progressor', category: 'Dribbling', positions: 'OUTFIELD' },
+  { id: 'ball_winner', category: 'Defensive', positions: 'OUTFIELD' },
+  { id: 'interceptor', category: 'Defensive', positions: 'OUTFIELD' },
+  { id: 'aggressive_presser', category: 'Defensive', positions: 'OUTFIELD' },
+  { id: 'last_line_defender', category: 'Defensive', positions: 'OUTFIELD' },
+  { id: 'aerial_dominance', category: 'Defensive', positions: 'OUTFIELD' },
+  { id: 'relentless_engine', category: 'Physical', positions: 'OUTFIELD' },
+  { id: 'power_duelist', category: 'Physical', positions: 'OUTFIELD' },
+  { id: 'injury_resistant', category: 'Physical', positions: 'ANY' },
+  { id: 'shot_stopper', category: 'Goalkeeping', positions: 'GK' },
+  { id: 'commanding_box', category: 'Goalkeeping', positions: 'GK' },
+  { id: 'sweeper_keeper', category: 'Goalkeeping', positions: 'GK' },
+  { id: 'distribution_keeper', category: 'Goalkeeping', positions: 'GK' },
+  { id: 'penalty_specialist', category: 'Goalkeeping', positions: 'GK' },
+];
+
+function scorePlaystyleAffinity(p: PlaystyleCandidate, pl: { mainPosition: string; ovr: number; pace: number; shooting: number; passing: number; dribbling: number; defending: number; physical: number; goalkeeping: number; age: number }): number {
+  const isGk = pl.mainPosition === 'GK';
+  if (p.positions === 'GK' && !isGk) return -999;
+  if (p.positions === 'OUTFIELD' && isGk) return -999;
+  let score = 0;
+  const o = pl.ovr;
+  switch (p.id) {
+    case 'first_touch': score = pl.dribbling * 0.4 + pl.passing * 0.4 + pl.pace * 0.2; break;
+    case 'press_resistant': score = pl.dribbling * 0.45 + pl.passing * 0.35 + pl.physical * 0.2; break;
+    case 'tempo_controller': score = pl.passing * 0.7 + pl.dribbling * 0.2 + o * 0.1; break;
+    case 'incisive_passer': score = pl.passing * 0.75 + pl.dribbling * 0.15 + o * 0.1; break;
+    case 'switch_master': score = pl.passing * 0.8 + pl.physical * 0.1 + o * 0.1; break;
+    case 'dead_ball_specialist': score = pl.passing * 0.45 + pl.shooting * 0.45 + o * 0.1; break;
+    case 'clinical_finisher': score = pl.shooting * 0.75 + pl.dribbling * 0.15 + o * 0.1; break;
+    case 'power_shot': score = pl.shooting * 0.7 + pl.physical * 0.2 + o * 0.1; break;
+    case 'finesse_shot': score = pl.shooting * 0.55 + pl.dribbling * 0.25 + pl.passing * 0.2; break;
+    case 'aerial_finisher': score = pl.physical * 0.45 + pl.shooting * 0.4 + o * 0.15; break;
+    case 'explosive_sprint': score = pl.pace * 0.85 + pl.physical * 0.15; break;
+    case 'channel_runner': score = pl.pace * 0.65 + pl.shooting * 0.2 + pl.physical * 0.15; break;
+    case 'close_control': score = pl.dribbling * 0.8 + pl.pace * 0.2; break;
+    case 'flair_dribbler': score = pl.dribbling * 0.85 + pl.pace * 0.15; break;
+    case 'wing_progressor': score = pl.pace * 0.45 + pl.dribbling * 0.4 + pl.passing * 0.15; break;
+    case 'ball_winner': score = pl.defending * 0.7 + pl.physical * 0.3; break;
+    case 'interceptor': score = pl.defending * 0.65 + pl.passing * 0.2 + o * 0.15; break;
+    case 'aggressive_presser': score = pl.physical * 0.4 + pl.pace * 0.3 + pl.defending * 0.3; break;
+    case 'last_line_defender': score = pl.defending * 0.7 + pl.pace * 0.15 + pl.physical * 0.15; break;
+    case 'aerial_dominance': score = pl.physical * 0.55 + pl.defending * 0.45; break;
+    case 'relentless_engine': score = pl.physical * 0.7 + pl.pace * 0.2 + o * 0.1; break;
+    case 'power_duelist': score = pl.physical * 0.8 + pl.defending * 0.2; break;
+    case 'injury_resistant': score = pl.physical * 0.5 + o * 0.2 + (pl.age <= 28 ? 10 : 0); break;
+    case 'shot_stopper': score = pl.goalkeeping * 0.85 + pl.physical * 0.15; break;
+    case 'commanding_box': score = pl.goalkeeping * 0.6 + pl.physical * 0.4; break;
+    case 'sweeper_keeper': score = pl.goalkeeping * 0.55 + pl.pace * 0.25 + pl.passing * 0.2; break;
+    case 'distribution_keeper': score = pl.goalkeeping * 0.45 + pl.passing * 0.45 + o * 0.1; break;
+    case 'penalty_specialist': score = pl.goalkeeping * 0.8 + o * 0.2; break;
+    default: score = o;
+  }
+  const main = pl.mainPosition.toUpperCase();
+  const defPos = ['LB','RB','CB','LWB','RWB','CDM'].includes(main);
+  const midPos = ['CDM','CM','CAM','LM','RM'].includes(main);
+  const attPos = ['LW','RW','ST','CF','CAM'].includes(main);
+  if (p.category === 'Defensive' && defPos) score += 5;
+  if (p.category === 'Passing' && midPos) score += 4;
+  if (p.category === 'Shooting' && attPos) score += 5;
+  return score;
+}
+
+function generatePlaystylesInline(rng: () => number, player: { mainPosition: string; ovr: number; age: number; pace: number; shooting: number; passing: number; dribbling: number; defending: number; physical: number; goalkeeping: number }): string[] {
+  const isGk = player.mainPosition === 'GK';
+  const candidates = PLAYSTYLE_CANDIDATES.filter((p) => isGk ? p.positions === 'GK' || p.positions === 'ANY' : p.positions === 'OUTFIELD' || p.positions === 'ANY');
+  const scored = candidates.map((p) => ({ p, score: scorePlaystyleAffinity(p, player) })).filter((x) => x.score > -100);
+  for (const item of scored) item.score += rng() * 10;
+  scored.sort((a, b) => b.score - a.score);
+  const roll = rng();
+  let count = 1;
+  if (player.ovr < 62) count = roll < 0.35 ? 0 : roll < 0.85 ? 1 : 2;
+  else if (player.ovr < 72) count = roll < 0.15 ? 0 : roll < 0.75 ? 1 : 2;
+  else if (player.ovr < 80) count = roll < 0.08 ? 0 : roll < 0.55 ? 1 : roll < 0.92 ? 2 : 3;
+  else if (player.ovr < 86) count = roll < 0.03 ? 0 : roll < 0.35 ? 1 : roll < 0.85 ? 2 : 3;
+  else count = roll < 0.10 ? 1 : roll < 0.55 ? 2 : 3;
+  if (player.age <= 19 && count > 2) count = 2;
+  if (count <= 0) return [];
+  const picked: string[] = [];
+  const usedCategories = new Set<string>();
+  const pool = scored.slice(0, Math.min(scored.length, isGk ? 6 : 12));
+  for (const item of pool) {
+    if (picked.length >= count) break;
+    if (usedCategories.has(item.p.category) && picked.length < count - 1 && rng() < 0.7) continue;
+    if (picked.includes(item.p.id)) continue;
+    picked.push(item.p.id);
+    usedCategories.add(item.p.category);
+  }
+  for (const item of pool) {
+    if (picked.length >= count) break;
+    if (!picked.includes(item.p.id)) picked.push(item.p.id);
+  }
+  return picked.slice(0, count);
+}
 export function generateSquadForClub(clubIdSeed: string, serverIndex: number, clubIndex: number): GeneratedPlayer[] {
   // Seed mixes server+club index but NOT names in a way that gives advantage; every club uses same rules.
   // The index values are just used to create distinct deterministic randomness per club.
@@ -401,6 +551,9 @@ export function generateSquadForClub(clubIdSeed: string, serverIndex: number, cl
     const nationality = pick(rng, NATIONALITIES);
     const secondaryPosition = normalizeSecondary(mainPosition, rng);
     const attrs = buildAttributes(rng, mainPosition, ovr);
+    const potential = Math.max(ovr, Math.min(99, Math.round(ovr + Math.max(0, 27 - age) * 1.2 + (ovr >= 85 ? 3 : ovr >= 78 ? 2 : ovr >= 72 ? 1 : 0))));
+    const personality = generatePersonalityInline(rng, { ovr, age, potential });
+    const playstyles = generatePlaystylesInline(rng, { mainPosition, ovr, age, pace: attrs.pace, shooting: attrs.shooting, passing: attrs.passing, dribbling: attrs.dribbling, defending: attrs.defending, physical: attrs.physical, goalkeeping: attrs.goalkeeping });
 
     players.push({
       firstName,
@@ -412,6 +565,8 @@ export function generateSquadForClub(clubIdSeed: string, serverIndex: number, cl
       secondaryPosition,
       ...attrs,
       sortOrder: i + 1,
+      personality,
+      playstyles,
     });
   }
 
@@ -434,24 +589,6 @@ export function squadAverage(players: GeneratedPlayer[]): number {
   return Math.round((total / players.length) * 10) / 10;
 }
 
-
-export interface GeneratedFreeAgent {
-  firstName: string;
-  lastName: string;
-  age: number;
-  nationality: string;
-  ovr: number;
-  potential: number;
-  mainPosition: Position;
-  secondaryPosition: Position;
-  pace: number;
-  shooting: number;
-  passing: number;
-  dribbling: number;
-  defending: number;
-  physical: number;
-  goalkeeping: number;
-}
 
 const FREE_AGENT_POSITION_TEMPLATE: Position[] = [
   "GK","GK","GK","GK",
@@ -521,6 +658,27 @@ function derivePotentialValue(ovr: number, age: number, rng: () => number): numb
   return Math.max(ovr, Math.min(92, raw));
 }
 
+
+
+export interface GeneratedFreeAgent {
+  firstName: string;
+  lastName: string;
+  age: number;
+  nationality: string;
+  ovr: number;
+  potential: number;
+  mainPosition: Position;
+  secondaryPosition: string;
+  pace: number;
+  shooting: number;
+  passing: number;
+  dribbling: number;
+  defending: number;
+  physical: number;
+  goalkeeping: number;
+  personality: GeneratedPersonality;
+  playstyles: string[];
+}
 export function generateFreeAgentsForServer(serverName: string, serverIndex: number): GeneratedFreeAgent[] {
   const rng = mulberry32(hashString(`free-agents-v1-${serverName}-${serverIndex}`));
   const positions = shuffle(rng, [...FREE_AGENT_POSITION_TEMPLATE]);
@@ -555,13 +713,16 @@ export function generateFreeAgentsForServer(serverName: string, serverIndex: num
     usedNames.add(key);
 
     const attrs = buildAttributesForPosition(rng, mainPosition, ovr);
+    const potential = derivePotentialValue(ovr, age, rng);
+    const personality = generatePersonalityInline(rng, { ovr, age, potential });
+    const playstyles = generatePlaystylesInline(rng, { mainPosition, ovr, age, pace: attrs.pace, shooting: attrs.shooting, passing: attrs.passing, dribbling: attrs.dribbling, defending: attrs.defending, physical: attrs.physical, goalkeeping: attrs.goalkeeping });
     agents.push({
       firstName,
       lastName,
       age,
       nationality: pick(rng, NATIONALITIES),
       ovr,
-      potential: derivePotentialValue(ovr, age, rng),
+      potential,
       mainPosition,
       secondaryPosition: normalizeSecondary(mainPosition, rng),
       pace: attrs.pace,
@@ -571,6 +732,8 @@ export function generateFreeAgentsForServer(serverName: string, serverIndex: num
       defending: attrs.defending,
       physical: attrs.physical,
       goalkeeping: attrs.goalkeeping,
+      personality,
+      playstyles,
     });
   }
 

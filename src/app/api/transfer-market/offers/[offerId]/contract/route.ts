@@ -15,6 +15,8 @@ import {
   MIN_WAGE,
   squadRoleLabel,
 } from "@/lib/transfer-market";
+import { parseMoneyInput } from "@/lib/money";
+import { personalityFromRow } from "@/lib/player-personality";
 
 export async function POST(
   request: Request,
@@ -26,19 +28,19 @@ export async function POST(
     if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
     const { offerId } = await context.params;
-    const body = await request.json().catch(() => ({}));
+    const body = await request.json().catch(() => ({} as any));
 
-    const weeklyWage = Number(body?.weeklyWage);
-    const signingBonus = Number(body?.signingBonus);
+    const weeklyWage = parseMoneyInput(body?.weeklyWage);
+    const signingBonus = parseMoneyInput(body?.signingBonus);
     const guaranteedMatches = Number(body?.guaranteedMatches);
     const contractLength = Number(body?.contractLength);
     const squadRole = typeof body?.squadRole === "string" ? body.squadRole : "";
 
-    if (!Number.isInteger(weeklyWage) || weeklyWage < MIN_WAGE) {
-      return NextResponse.json({ error: `Weekly wage must be a whole number of at least ${formatEuro(MIN_WAGE)}.` }, { status: 400 });
+    if (weeklyWage === null || !Number.isInteger(weeklyWage) || weeklyWage < MIN_WAGE) {
+      return NextResponse.json({ error: `Weekly wage must be at least ${formatEuro(MIN_WAGE)}. Use formats like 50k or 50000.` }, { status: 400 });
     }
-    if (!Number.isInteger(signingBonus) || signingBonus < MIN_SIGNING_BONUS) {
-      return NextResponse.json({ error: "Signing bonus must be a whole number (0 or more)." }, { status: 400 });
+    if (signingBonus === null || !Number.isInteger(signingBonus) || signingBonus < MIN_SIGNING_BONUS) {
+      return NextResponse.json({ error: "Signing bonus must be a valid amount (0 or more). Use formats like 100k, 1m, or 0." }, { status: 400 });
     }
     if (!Number.isInteger(guaranteedMatches) || guaranteedMatches < MIN_GUARANTEED_MATCHES || guaranteedMatches > MAX_GUARANTEED_MATCHES) {
       return NextResponse.json({ error: `Guaranteed matches must be between ${MIN_GUARANTEED_MATCHES} and ${MAX_GUARANTEED_MATCHES}.` }, { status: 400 });
@@ -62,15 +64,18 @@ export async function POST(
       include: {
         player: true,
         listing: true,
-        buyerClub: { include: { players: { select: { id: true, ovr: true, mainPosition: true } } } },
-        sellerClub: { include: { players: { select: { id: true, ovr: true, mainPosition: true } } } },
+        buyerClub: { include: { players: { select: { id: true, ovr: true, mainPosition: true, secondaryPosition: true } } } },
+        sellerClub: { include: { players: { select: { id: true, ovr: true, mainPosition: true, secondaryPosition: true } } } },
       },
     });
     if (!pre) return NextResponse.json({ error: "Offer not found." }, { status: 404 });
     if (pre.buyerManagerId !== user.id || pre.buyerClubId !== ownership.clubId) {
       return NextResponse.json({ error: "Only the buying manager can submit a contract offer." }, { status: 403 });
     }
-    if (pre.status !== "AWAITING_PLAYER_CONTRACT" && pre.status !== "PLAYER_REJECTED_CONTRACT") {
+    if (pre.status === "COMPLETED") {
+      return NextResponse.json({ ok: true, accepted: true, decision: "ACCEPTED", alreadyCompleted: true, evaluation: { summary: "Transfer already completed.", score: 100, reasons: [], positives: [], expectedWage: 0, counterOffer: null }, transfer: { playerName: `${pre.player.firstName} ${pre.player.lastName}`, fee: pre.fee } });
+    }
+    if (pre.status !== "AWAITING_PLAYER_CONTRACT" && pre.status !== "PLAYER_REJECTED_CONTRACT" && pre.status !== "COUNTER_OFFERED") {
       return NextResponse.json({ error: "This offer is not awaiting a contract offer." }, { status: 409 });
     }
     if (pre.listing.status !== "LISTED") {
@@ -86,10 +91,34 @@ export async function POST(
     const sellerAvgOvr = pre.sellerClub.players.length
       ? Math.round(pre.sellerClub.players.reduce((s, p) => s + p.ovr, 0) / pre.sellerClub.players.length)
       : 60;
-    const positionDepth = pre.buyerClub.players.filter((p) => p.mainPosition === pre.player.mainPosition).length;
+    const positionDepth = pre.buyerClub.players.filter((p) => {
+      const g = (pos: string) => { const x = pos.toUpperCase(); if (x==="GK") return "GK"; if (["LB","RB","CB","LWB","RWB"].includes(x)) return "DEF"; if (["CDM","CM","CAM","LM","RM"].includes(x)) return "MID"; return "ATT"; };
+      return g(p.mainPosition) === g(pre.player.mainPosition) || g(p.secondaryPosition) === g(pre.player.mainPosition);
+    }).length;
+
+    // Negotiation history context
+    const previous = await db.contractNegotiation.findMany({
+      where: { managerId: user.id, transferOfferId: pre.id, context: "TRANSFER" },
+      orderBy: { createdAt: "desc" },
+      take: 10,
+      select: { score: true },
+    });
+    const previousOffersCount = previous.length;
+    const previousBestScore = previous.length > 0 ? Math.max(...previous.map(p => p.score)) : undefined;
+
+    const personality = personalityFromRow(pre.player as any, pre.player.id, {
+      ovr: pre.player.ovr, age: pre.player.age, potential: (pre.player.ovr + Math.max(0, 27 - pre.player.age)), position: pre.player.mainPosition,
+    });
 
     const evaluation = evaluateContractOffer({
-      player: pre.player,
+      player: {
+        id: pre.player.id,
+        ovr: pre.player.ovr,
+        age: pre.player.age,
+        mainPosition: pre.player.mainPosition,
+        secondaryPosition: pre.player.secondaryPosition,
+        personality,
+      },
       currentClub: { id: pre.sellerClub.id, name: pre.sellerClub.name, budget: pre.sellerClub.budget, avgOvr: sellerAvgOvr },
       buyerClub: { id: pre.buyerClub.id, name: pre.buyerClub.name, budget: pre.buyerClub.budget, avgOvr: buyerAvgOvr, positionDepth },
       weeklyWage,
@@ -97,11 +126,98 @@ export async function POST(
       guaranteedMatches,
       contractLength,
       squadRole,
+      previousOffersCount,
+      previousBestScore,
+      isFreeAgent: false,
     });
 
     const playerName = `${pre.player.firstName} ${pre.player.lastName}`;
 
-    if (!evaluation.accepted) {
+    // Persist negotiation record (always)
+    await db.contractNegotiation.create({
+      data: {
+        serverId: pre.serverId,
+        clubId: pre.buyerClubId,
+        managerId: user.id,
+        playerId: pre.playerId,
+        transferOfferId: pre.id,
+        context: "TRANSFER",
+        weeklyWage,
+        signingBonus,
+        guaranteedMatches,
+        contractLength,
+        squadRole,
+        decision: evaluation.decision,
+        score: evaluation.score,
+        reason: evaluation.summary,
+        counterWeeklyWage: evaluation.counterOffer?.weeklyWage ?? null,
+        counterSigningBonus: evaluation.counterOffer?.signingBonus ?? null,
+        counterGuaranteedMatches: evaluation.counterOffer?.guaranteedMatches ?? null,
+        counterContractLength: evaluation.counterOffer?.contractLength ?? null,
+        counterSquadRole: evaluation.counterOffer?.squadRole ?? null,
+      },
+    });
+
+    if (evaluation.decision === "COUNTER") {
+      const result = await db.$transaction(async (tx) => {
+        const fresh = await tx.transferOffer.findUnique({ where: { id: offerId }, include: { listing: true, player: true } });
+        if (!fresh) return { ok: false as const, status: 404, error: "Offer not found." };
+        if (fresh.buyerManagerId !== user.id) return { ok: false as const, status: 403, error: "Forbidden." };
+        if (fresh.status !== "AWAITING_PLAYER_CONTRACT" && fresh.status !== "PLAYER_REJECTED_CONTRACT" && fresh.status !== "COUNTER_OFFERED") {
+          return { ok: false as const, status: 409, error: "This offer is no longer awaiting a contract offer." };
+        }
+        await tx.contractOffer.create({
+          data: {
+            transferOfferId: fresh.id,
+            weeklyWage,
+            signingBonus,
+            guaranteedMatches,
+            contractLength,
+            squadRole,
+            status: "COUNTERED",
+            evaluationScore: evaluation.score,
+            evaluationReason: evaluation.summary,
+          },
+        });
+        await tx.transferOffer.update({ where: { id: fresh.id }, data: { status: "COUNTER_OFFERED" } });
+        await tx.notification.create({
+          data: {
+            userId: fresh.buyerManagerId,
+            type: "CONTRACT_COUNTER",
+            title: "Player wants improved terms",
+            message: `${playerName} is interested but asked for improved terms. ${evaluation.summary}`,
+            data: JSON.stringify({
+              offerId: fresh.id,
+              listingId: fresh.listingId,
+              playerId: fresh.playerId,
+              playerName,
+              decision: evaluation.decision,
+              summary: evaluation.summary,
+              counterOffer: evaluation.counterOffer,
+              score: evaluation.score,
+              href: "/dashboard/transfers",
+            }),
+          },
+        });
+        return { ok: true as const };
+      });
+      if (!result.ok) return NextResponse.json({ error: result.error }, { status: result.status });
+      return NextResponse.json({
+        ok: true,
+        accepted: false,
+        decision: "COUNTER",
+        evaluation: {
+          score: evaluation.score,
+          reasons: evaluation.reasons,
+          positives: evaluation.positives,
+          expectedWage: evaluation.expectedWage,
+          summary: evaluation.summary,
+          counterOffer: evaluation.counterOffer,
+        },
+      });
+    }
+
+    if (evaluation.decision !== "ACCEPTED") {
       // Record the rejected contract offer and notify buyer.
       const result = await db.$transaction(async (tx) => {
         const fresh = await tx.transferOffer.findUnique({
@@ -110,7 +226,7 @@ export async function POST(
         });
         if (!fresh) return { ok: false as const, status: 404, error: "Offer not found." };
         if (fresh.buyerManagerId !== user.id) return { ok: false as const, status: 403, error: "Forbidden." };
-        if (fresh.status !== "AWAITING_PLAYER_CONTRACT" && fresh.status !== "PLAYER_REJECTED_CONTRACT") {
+        if (fresh.status !== "AWAITING_PLAYER_CONTRACT" && fresh.status !== "PLAYER_REJECTED_CONTRACT" && fresh.status !== "COUNTER_OFFERED") {
           return { ok: false as const, status: 409, error: "This offer is no longer awaiting a contract offer." };
         }
 
@@ -124,7 +240,7 @@ export async function POST(
             squadRole,
             status: "REJECTED",
             evaluationScore: evaluation.score,
-            evaluationReason: evaluation.reasons.join(" "),
+            evaluationReason: evaluation.summary,
           },
         });
         await tx.transferOffer.update({
@@ -136,15 +252,17 @@ export async function POST(
             userId: fresh.buyerManagerId,
             type: "CONTRACT_REJECTED",
             title: "Player rejected contract",
-            message: `${playerName} rejected your contract offer. ${evaluation.reasons.join(" ")} You can submit an improved contract offer.`,
+            message: `${playerName} rejected your contract offer. ${evaluation.summary} You can submit an improved contract offer.`,
             data: JSON.stringify({
               offerId: fresh.id,
               listingId: fresh.listingId,
               playerId: fresh.playerId,
               playerName,
               reasons: evaluation.reasons,
+              summary: evaluation.summary,
               score: evaluation.score,
               expectedWage: evaluation.expectedWage,
+              href: "/dashboard/transfers",
             }),
           },
         });
@@ -156,10 +274,14 @@ export async function POST(
       return NextResponse.json({
         ok: true,
         accepted: false,
+        decision: "REJECTED",
         evaluation: {
           score: evaluation.score,
           reasons: evaluation.reasons,
+          positives: evaluation.positives,
           expectedWage: evaluation.expectedWage,
+          summary: evaluation.summary,
+          counterOffer: null,
         },
       });
     }
@@ -185,7 +307,7 @@ export async function POST(
         return { ok: true as const, alreadyCompleted: true, transferId: null as string | null, playerName: `${offer.player.firstName} ${offer.player.lastName}`, fee: offer.fee };
       }
 
-      if (offer.status !== "AWAITING_PLAYER_CONTRACT" && offer.status !== "PLAYER_REJECTED_CONTRACT") {
+      if (offer.status !== "AWAITING_PLAYER_CONTRACT" && offer.status !== "PLAYER_REJECTED_CONTRACT" && offer.status !== "COUNTER_OFFERED") {
         return { ok: false as const, status: 409, error: "This offer is not in a contract-negotiation state." };
       }
       if (offer.listing.status !== "LISTED") {
@@ -221,7 +343,7 @@ export async function POST(
       }
 
       // 1) Record contract acceptance
-      const contract = await tx.contractOffer.create({
+      await tx.contractOffer.create({
         data: {
           transferOfferId: offer.id,
           weeklyWage,
@@ -231,7 +353,7 @@ export async function POST(
           squadRole,
           status: "ACCEPTED",
           evaluationScore: evaluation.score,
-          evaluationReason: evaluation.reasons.join(" "),
+          evaluationReason: evaluation.summary,
         },
       });
 
@@ -310,7 +432,7 @@ export async function POST(
         where: {
           playerId: offer.playerId,
           id: { not: offer.id },
-          status: { in: ["PENDING_SELLER", "ACCEPTED_BY_SELLER", "AWAITING_PLAYER_CONTRACT", "PLAYER_REJECTED_CONTRACT"] },
+          status: { in: ["PENDING_SELLER", "ACCEPTED_BY_SELLER", "AWAITING_PLAYER_CONTRACT", "PLAYER_REJECTED_CONTRACT", "COUNTER_OFFERED"] },
         },
         select: { id: true, buyerManagerId: true, fee: true },
       });
@@ -320,21 +442,15 @@ export async function POST(
           data: {
             userId: other.buyerManagerId,
             type: "OFFER_CANCELLED",
-            title: "Offer cancelled",
-            message: `${playerName} has completed a transfer to another club. Your offer was cancelled.`,
-            data: JSON.stringify({ offerId: other.id, playerId: offer.playerId, playerName }),
+            title: "Transfer completed elsewhere",
+            message: `${playerName} completed a transfer to another club. Your ${formatEuro(other.fee)} offer was cancelled.`,
+            data: JSON.stringify({ offerId: other.id, playerId: offer.playerId, playerName, href: "/dashboard/transfers" }),
           },
         });
       }
 
-      // Also cancel any other active listings for this player (defensive)
-      await tx.transferListing.updateMany({
-        where: { playerId: offer.playerId, id: { not: offer.listingId }, status: "LISTED" },
-        data: { status: "CANCELLED" },
-      });
-
-      // 6) Transfer history
-      const transfer = await tx.transferHistory.create({
+      // 6) History
+      await tx.transferHistory.create({
         data: {
           serverId: offer.serverId,
           playerId: offer.playerId,
@@ -356,56 +472,41 @@ export async function POST(
           userId: offer.buyerManagerId,
           type: "TRANSFER_COMPLETED",
           title: "Transfer completed",
-          message: `TRANSFER COMPLETED — ${playerName} has joined ${buyerClub.name}. Your transfer fee of ${formatEuro(offer.fee)} has been paid.${signingBonus > 0 ? ` Signing bonus: ${formatEuro(signingBonus)}.` : ""}`,
-          data: JSON.stringify({
-            transferId: transfer.id,
-            offerId: offer.id,
-            playerId: offer.playerId,
-            playerName,
-            fee: offer.fee,
-            signingBonus,
-            toClubName: buyerClub.name,
-            fromClubName: sellerClub.name,
-          }),
+          message: `${playerName} joined ${buyerClub.name} for ${formatEuro(offer.fee)}. ${evaluation.summary}`,
+          data: JSON.stringify({ offerId: offer.id, playerId: offer.playerId, playerName, fee: offer.fee, toClubName: buyerClub.name, href: "/dashboard/lineup" }),
         },
       });
       await tx.notification.create({
         data: {
           userId: offer.sellerManagerId,
-          type: "PLAYER_SOLD",
-          title: "Player sold",
-          message: `PLAYER SOLD — ${playerName} has joined ${buyerClub.name}. ${formatEuro(offer.fee)} has been added to your club budget.`,
-          data: JSON.stringify({
-            transferId: transfer.id,
-            offerId: offer.id,
-            playerId: offer.playerId,
-            playerName,
-            fee: offer.fee,
-            toClubName: buyerClub.name,
-            fromClubName: sellerClub.name,
-          }),
+          type: "TRANSFER_COMPLETED",
+          title: "Transfer completed",
+          message: `${playerName} was sold to ${buyerClub.name} for ${formatEuro(offer.fee)}.`,
+          data: JSON.stringify({ offerId: offer.id, playerId: offer.playerId, playerName, fee: offer.fee, fromClubName: sellerClub.name, href: "/dashboard/transfers" }),
         },
       });
 
-      return { ok: true as const, alreadyCompleted: false, transferId: transfer.id, playerName, fee: offer.fee };
+      return { ok: true as const, alreadyCompleted: false, transferId: offer.id, playerName, fee: offer.fee };
     });
 
-    if (!completed.ok) return NextResponse.json({ error: completed.error }, { status: completed.status });
+    if (!completed.ok) return NextResponse.json({ error: completed.error }, { status: (completed as any).status || 400 });
 
     return NextResponse.json({
       ok: true,
       accepted: true,
-      completed: true,
-      alreadyCompleted: completed.alreadyCompleted,
-      transferId: completed.transferId,
+      decision: "ACCEPTED",
       evaluation: {
         score: evaluation.score,
         reasons: evaluation.reasons,
+        positives: evaluation.positives,
         expectedWage: evaluation.expectedWage,
+        summary: evaluation.summary,
+        counterOffer: null,
       },
+      transfer: { playerName: completed.playerName, fee: completed.fee },
     });
   } catch (error) {
-    logger.error("api.transfer_market.contract: failed", error);
+    logger.error("api.transfer_market.offers.contract: failed", error);
     return NextResponse.json({ error: "Failed to submit contract offer." }, { status: 500 });
   }
 }

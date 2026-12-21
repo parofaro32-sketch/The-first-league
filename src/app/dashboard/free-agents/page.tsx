@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { AppShell } from "@/components/AppShell";
+import { parseMoneyInput, formatMoney } from "@/lib/money";
 
 type Agent = {
   id: string;
@@ -16,9 +17,12 @@ type Agent = {
   scoutingJobId: string | null;
   ovr: number | null;
   potential: number | null;
+  playstyles?: string[];
 };
 
-function money(n: number) { return `€${Number(n || 0).toLocaleString("en-US")}`; }
+function money(n: number) { return formatMoney(n); }
+function parsedPreview(v: string): string | null { const n = parseMoneyInput(v); return n === null ? null : formatMoney(n); }
+function playstyleLabel(id: string): string { return id.split('_').map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(' '); }
 
 export default function FreeAgentsPage() {
   const router = useRouter();
@@ -108,6 +112,10 @@ export default function FreeAgentsPage() {
 
   async function submitSign() {
     if (!target) return;
+    const wageVal = parseMoneyInput(weeklyWage);
+    const bonusVal = parseMoneyInput(signingBonus);
+    if (wageVal === null || wageVal <= 0) { setNotice({ type: "err", text: "Enter a valid weekly wage (e.g. 20k, 50000)." }); return; }
+    if (bonusVal === null || bonusVal < 0) { setNotice({ type: "err", text: "Enter a valid signing bonus (e.g. 100k, 0)." }); return; }
     setBusy("sign");
     setNotice(null);
     try {
@@ -116,8 +124,8 @@ export default function FreeAgentsPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           freeAgentId: target.id,
-          weeklyWage: Number(weeklyWage),
-          signingBonus: Number(signingBonus),
+          weeklyWage: wageVal,
+          signingBonus: bonusVal,
           guaranteedMatches: Number(guaranteedMatches),
           contractLength: Number(contractLength),
           squadRole,
@@ -126,12 +134,22 @@ export default function FreeAgentsPage() {
       const json = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(json.error || "Failed to submit contract offer.");
       if (json.accepted) {
-        setNotice({ type: "ok", text: `${target.name} accepted the contract and joined your club.` });
+        setNotice({ type: "ok", text: `${target.name} accepted the contract and joined your club. ${json.evaluation?.summary || ""}` });
         setTarget(null);
         await load();
+      } else if (json.decision === "COUNTER") {
+        const c = json.evaluation?.counterOffer;
+        if (c) {
+          setWeeklyWage(String(c.weeklyWage));
+          setSigningBonus(String(c.signingBonus));
+          setGuaranteedMatches(String(c.guaranteedMatches));
+          setContractLength(String(c.contractLength));
+          setSquadRole(c.squadRole);
+        }
+        setNotice({ type: "err", text: `${target.name} wants improved terms. ${json.evaluation?.summary || ""}` });
+        // keep modal open
       } else {
-        const reasons = (json.evaluation?.reasons || []).join(" ");
-        setNotice({ type: "err", text: `${target.name} rejected the offer. ${reasons}` });
+        setNotice({ type: "err", text: `${target.name} rejected the offer. ${json.evaluation?.summary || (json.evaluation?.reasons || []).join(" ")}` });
       }
     } catch (e: any) {
       setNotice({ type: "err", text: e.message || "Failed to submit contract offer." });
@@ -243,6 +261,13 @@ export default function FreeAgentsPage() {
                 <p className="mt-4 text-[12px] leading-6 text-[#8d99a6]">
                   {a.scouted ? "Scouting report available. Review details before making an offer." : "Detailed attributes are hidden. Request a scouting report to unlock player intelligence."}
                 </p>
+                {a.scouted && (a.playstyles || []).length > 0 && (
+                  <div className="mt-3 flex flex-wrap gap-1.5">
+                    {(a.playstyles || []).slice(0, 3).map((ps) => (
+                      <span key={ps} className="rounded border border-[#f5c86a]/20 bg-[#f5c86a]/[0.06] px-2 py-1 text-[10px] text-[#f0e2b8]">{playstyleLabel(ps)}</span>
+                    ))}
+                  </div>
+                )}
 
                 <div className="mt-5 flex flex-wrap gap-2">
                   <button className="btn-secondary px-3 py-2 text-[11px]" disabled={busy === "scout:" + a.id} onClick={() => scout(a)}>
@@ -272,8 +297,8 @@ export default function FreeAgentsPage() {
             <h2 className="font-display mt-3 text-4xl font-700 uppercase text-[#f3f6f8]">{target.name}</h2>
             <p className="mt-2 text-sm text-[#98a6b3]">{target.mainPosition} / {target.secondaryPosition} · Age {target.age} · {target.scouted ? `OVR ${target.ovr}` : "OVR undiscovered"}</p>
             <div className="mt-5 grid gap-4 sm:grid-cols-2">
-              <div><label className="label">Weekly wage (€)</label><input className="input-field" type="number" min={1000} step={100} value={weeklyWage} onChange={(e) => setWeeklyWage(e.target.value)} /></div>
-              <div><label className="label">Signing bonus (€)</label><input className="input-field" type="number" min={0} step={1000} value={signingBonus} onChange={(e) => setSigningBonus(e.target.value)} /></div>
+              <div><label className="label">Weekly wage</label><input className="input-field" type="text" inputMode="numeric" placeholder="e.g. 20k" value={weeklyWage} onChange={(e) => setWeeklyWage(e.target.value)} /><p className="mt-1 text-[11px] text-[#7f8c98]">{parsedPreview(weeklyWage) ? `Converted: ${parsedPreview(weeklyWage)} / week` : "Use 20k, 1.2m, or 120000"}</p></div>
+              <div><label className="label">Signing bonus</label><input className="input-field" type="text" inputMode="numeric" placeholder="e.g. 100k" value={signingBonus} onChange={(e) => setSigningBonus(e.target.value)} /><p className="mt-1 text-[11px] text-[#7f8c98]">{parsedPreview(signingBonus) ? `Converted: ${parsedPreview(signingBonus)}` : "Use 100k, 1m, or 0"}</p></div>
               <div><label className="label">Guaranteed matches / season</label><input className="input-field" type="number" min={0} max={38} value={guaranteedMatches} onChange={(e) => setGuaranteedMatches(e.target.value)} /></div>
               <div><label className="label">Contract length (seasons)</label><input className="input-field" type="number" min={1} max={5} value={contractLength} onChange={(e) => setContractLength(e.target.value)} /></div>
               <div className="sm:col-span-2">

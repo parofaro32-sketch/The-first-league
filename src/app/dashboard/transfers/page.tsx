@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import ClubBadge from "@/components/ClubBadge";
 import { AppShell } from "@/components/AppShell";
+import { parseMoneyInput, formatMoney } from "@/lib/money";
 
 type Listing = {
   id: string;
@@ -18,6 +19,7 @@ type Listing = {
     potential: number;
     mainPosition: string;
     secondaryPosition: string;
+    playstyles?: string[];
     // hidden attributes intentionally not exposed
   };
   sellerClub: { id: string; name: string; abbreviation: string; primaryColor: string; secondaryColor: string; accentColor: string; badgeShape: string };
@@ -34,7 +36,7 @@ type Offer = {
   fee: number;
   createdAt: string;
   updatedAt: string;
-  player: { id: string; name: string; age: number; ovr: number; potential: number; mainPosition: string; secondaryPosition: string; nationality: string };
+  player: { id: string; name: string; age: number; ovr: number; potential: number; mainPosition: string; secondaryPosition: string; nationality: string; playstyles?: string[] };
   buyerClub: { id: string; name: string; abbreviation: string };
   sellerClub: { id: string; name: string; abbreviation: string };
   buyerManagerName: string;
@@ -52,7 +54,8 @@ type HistoryItem = {
 
 type MyClub = { id: string; name: string; abbreviation: string; budget: number };
 
-function money(n: number) { return `€${Number(n || 0).toLocaleString("en-US")}`; }
+function money(n: number) { return formatMoney(n); }
+function parsedPreview(v: string): string | null { const n = parseMoneyInput(v); return n === null ? null : formatMoney(n); }
 
 export default function TransfersPage() {
   const router = useRouter();
@@ -317,8 +320,8 @@ export default function TransfersPage() {
 
   async function submitOffer() {
     if (!offerTarget) return;
-    const fee = Number(feeInput);
-    if (!Number.isInteger(fee) || fee <= 0) { setNotice({ type: "err", text: "Enter a valid whole-number fee." }); return; }
+    const fee = parseMoneyInput(feeInput);
+    if (fee === null || fee <= 0) { setNotice({ type: "err", text: "Enter a valid offer amount (e.g. 500k, 2.5m, 1000000)." }); return; }
     setBusy("offer");
     setNotice(null);
     try {
@@ -358,23 +361,42 @@ export default function TransfersPage() {
 
   async function submitContract() {
     if (!contractTarget) return;
+    const wageVal = parseMoneyInput(weeklyWage);
+    const bonusVal = parseMoneyInput(signingBonus);
+    if (wageVal === null || wageVal <= 0) { setNotice({ type: "err", text: "Enter a valid weekly wage (e.g. 50k, 120000)." }); return; }
+    if (bonusVal === null || bonusVal < 0) { setNotice({ type: "err", text: "Enter a valid signing bonus (e.g. 100k, 1m, 0)." }); return; }
     setBusy("contract");
     setNotice(null);
     try {
       const json = await post(`/api/transfer-market/offers/${contractTarget.id}/contract`, {
-        weeklyWage: Number(weeklyWage),
-        signingBonus: Number(signingBonus),
+        weeklyWage: wageVal,
+        signingBonus: bonusVal,
         guaranteedMatches: Number(guaranteedMatches),
         contractLength: Number(contractLength),
         squadRole,
       });
       if (json.accepted) {
         setNotice({ type: "ok", text: `Transfer completed. ${contractTarget.player.name} has joined ${myClub?.name || "your club"}.` });
+        setContractTarget(null);
+      } else if (json.decision === "COUNTER") {
+        const c = json.evaluation?.counterOffer;
+        const msg = c
+          ? `${contractTarget.player.name} wants improved terms: ${money(c.weeklyWage)}/wk, ${money(c.signingBonus)} bonus, ${c.guaranteedMatches} guaranteed matches, ${c.contractLength} season(s), role ${c.squadRole}. ${json.evaluation?.summary || ""}`
+          : `${contractTarget.player.name} asked for improved terms. ${json.evaluation?.summary || ""}`;
+        setNotice({ type: "err", text: msg });
+        if (c) {
+          setWeeklyWage(String(c.weeklyWage));
+          setSigningBonus(String(c.signingBonus));
+          setGuaranteedMatches(String(c.guaranteedMatches));
+          setContractLength(String(c.contractLength));
+          setSquadRole(c.squadRole);
+        }
+        // Keep modal open so manager can adjust and resubmit.
       } else {
         const reasons = (json.evaluation?.reasons || []).join(" ");
-        setNotice({ type: "err", text: `Player rejected the contract. ${reasons}` });
+        setNotice({ type: "err", text: `${contractTarget.player.name} rejected the contract. ${json.evaluation?.summary || reasons}` });
+        setContractTarget(null);
       }
-      setContractTarget(null);
       await load();
     } catch (e: any) {
       setNotice({ type: "err", text: e.message || "Failed to submit contract offer." });
@@ -502,6 +524,13 @@ export default function TransfersPage() {
                         <div>
                           <p className="font-display text-lg font-800 uppercase tracking-[0.02em] text-[#f3f6f8]">{l.player.name}</p>
                           <p className="text-[12px] text-[#98a6b3]">{l.player.mainPosition} · {l.player.secondaryPosition} · Age {l.player.age} · {l.player.nationality}</p>
+                          {l.player.playstyles && l.player.playstyles.length > 0 && (
+                            <div className="mt-2 flex flex-wrap gap-1.5">
+                              {l.player.playstyles.slice(0, 3).map((ps) => (
+                                <span key={ps} className="rounded border border-[#f5c86a]/20 bg-[#f5c86a]/[0.06] px-2 py-0.5 text-[9px] font-700 tracking-[0.08em] text-[#e9d58f] uppercase">{ps}</span>
+                              ))}
+                            </div>
+                          )}
                         </div>
                       </div>
                       {l.isMine && <span className="border border-[#f5c86a]/25 bg-[#f5c86a]/10 px-2 py-1 text-[10px] font-700 tracking-[0.1em] text-[#f5c86a] uppercase">Your listing</span>}
@@ -662,9 +691,13 @@ export default function TransfersPage() {
             <h2 className="font-display mt-3 text-4xl font-800 uppercase text-[#f3f6f8]">{offerTarget.player.name}</h2>
             <p className="mt-2 text-sm text-[#98a6b3]">{offerTarget.player.mainPosition} · {offerTarget.player.ovr} OVR · {offerTarget.sellerClub.name}</p>
             <div className="mt-5">
-              <label className="label" htmlFor="fee">Transfer fee (euros)</label>
-              <input id="fee" className="input-field" type="number" min={1} step={1} value={feeInput} onChange={(e) => setFeeInput(e.target.value)} />
-              <p className="mt-2 text-[12px] text-[#7f8c98]">Your budget: {money(myClub.budget)}. Money is only deducted if the transfer completes.</p>
+              <label className="label" htmlFor="fee">Transfer fee</label>
+              <input id="fee" className="input-field" type="text" inputMode="numeric" placeholder="e.g. 2.5m, 500k, 1000000" value={feeInput} onChange={(e) => setFeeInput(e.target.value)} />
+              <div className="mt-2 flex items-center justify-between gap-3 text-[12px] text-[#7f8c98]">
+                <span>{parsedPreview(feeInput) ? `Converted: ${parsedPreview(feeInput)}` : "Enter an amount like 500k, 1m, or 2,500,000."}</span>
+                <span>Budget: {money(myClub.budget)}</span>
+              </div>
+              <p className="mt-2 text-[12px] text-[#7f8c98]">Money is only deducted if the transfer completes.</p>
             </div>
             <div className="mt-6 flex flex-wrap gap-3">
               <button className="btn-primary px-5 py-3 text-[13px]" disabled={busy === "offer"} onClick={submitOffer}>{busy === "offer" ? "Sending..." : "Submit offer"}</button>
@@ -738,12 +771,14 @@ export default function TransfersPage() {
             </p>
             <div className="mt-5 grid gap-4 sm:grid-cols-2">
               <div>
-                <label className="label">Weekly wage (€)</label>
-                <input className="input-field" type="number" min={1000} step={100} value={weeklyWage} onChange={(e) => setWeeklyWage(e.target.value)} />
+                <label className="label">Weekly wage</label>
+                <input className="input-field" type="text" inputMode="numeric" placeholder="e.g. 50k" value={weeklyWage} onChange={(e) => setWeeklyWage(e.target.value)} />
+                <p className="mt-1 text-[11px] text-[#7f8c98]">{parsedPreview(weeklyWage) ? `Converted: ${parsedPreview(weeklyWage)} / week` : "Use 50k, 1.2m, or 120000"}</p>
               </div>
               <div>
-                <label className="label">Signing bonus (€)</label>
-                <input className="input-field" type="number" min={0} step={1000} value={signingBonus} onChange={(e) => setSigningBonus(e.target.value)} />
+                <label className="label">Signing bonus</label>
+                <input className="input-field" type="text" inputMode="numeric" placeholder="e.g. 100k" value={signingBonus} onChange={(e) => setSigningBonus(e.target.value)} />
+                <p className="mt-1 text-[11px] text-[#7f8c98]">{parsedPreview(signingBonus) ? `Converted: ${parsedPreview(signingBonus)}` : "Use 100k, 1m, or 0"}</p>
               </div>
               <div>
                 <label className="label">Guaranteed matches / season</label>
@@ -787,6 +822,8 @@ function StatusBadge({ status }: { status: string }) {
     ACCEPTED: "border-[#f5c86a]/25 bg-[#f5c86a]/10 text-[#f5c86a]",
     REJECTED_BY_SELLER: "border-[#ff6a5f]/25 bg-[#ff6a5f]/10 text-[#ff9a92]",
     PLAYER_REJECTED_CONTRACT: "border-[#ff6a5f]/25 bg-[#ff6a5f]/10 text-[#ff9a92]",
+    COUNTER_OFFERED: "border-[#e7c66a]/25 bg-[#e7c66a]/10 text-[#e7c66a]",
+    COUNTERED: "border-[#e7c66a]/25 bg-[#e7c66a]/10 text-[#e7c66a]",
     REJECTED: "border-[#ff6a5f]/25 bg-[#ff6a5f]/10 text-[#ff9a92]",
     WITHDRAWN: "border-white/10 bg-white/[0.03] text-[#aab6c1]",
     CANCELLED: "border-white/10 bg-white/[0.03] text-[#aab6c1]",

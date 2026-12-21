@@ -4,6 +4,7 @@ import { generateServers, generateClubsForServer, generateSquadForClub, generate
 import { DEFAULT_FORMATION_ID, getFormation } from "./formations";
 import { logger } from "./logger";
 import { getSqliteInitStatements } from "./sqlite-schema";
+import { ensureGameFeatures, ensurePlayerProfiles, ensureFreeAgentProfiles } from "./game-bootstrap";
 
 let bootstrapPromise: Promise<void> | null = null;
 let schemaInitPromise: Promise<void> | null = null;
@@ -121,6 +122,7 @@ async function doBootstrap(): Promise<void> {
       // Still ensure additive features exist (free agents, budgets).
       await ensureFreeAgents();
       await ensureClubBudgets();
+      await ensureGameFeatures();
       return;
     }
     // If partially seeded, fall through to repair missing pieces only.
@@ -245,6 +247,19 @@ async function doBootstrap(): Promise<void> {
           physical: p.physical,
           goalkeeping: p.goalkeeping,
           sortOrder: p.sortOrder,
+          ambition: p.personality.ambition,
+          loyalty: p.personality.loyalty,
+          professionalism: p.personality.professionalism,
+          wageDemand: p.personality.wageDemand,
+          playingTimeDemand: p.personality.playingTimeDemand,
+          developmentFocus: p.personality.developmentFocus,
+          competitiveDrive: p.personality.competitiveDrive,
+          roleAmbition: p.personality.roleAmbition,
+          contractSecurity: p.personality.contractSecurity,
+          riskTolerance: p.personality.riskTolerance,
+          signingBonusValue: p.personality.signingBonusValue,
+          negotiationPatience: p.personality.negotiationPatience,
+          playstyles: JSON.stringify(p.playstyles),
         }));
 
         await db.player.createMany({ data: playerRows });
@@ -260,6 +275,7 @@ async function doBootstrap(): Promise<void> {
 
   await ensureFreeAgents();
   await ensureClubBudgets();
+  await ensureGameFeatures();
   logger.info("bootstrap: complete");
 }
 
@@ -287,12 +303,7 @@ async function ensureFreeAgents(): Promise<void> {
     });
     const existingKeys = new Set(existing.map((p) => `${p.firstName}|${p.lastName}|${p.age}|${p.mainPosition}`));
 
-    const rows: Array<{
-      id: string; serverId: string; firstName: string; lastName: string; age: number; nationality: string;
-      ovr: number; potential: number; mainPosition: string; secondaryPosition: string;
-      pace: number; shooting: number; passing: number; dribbling: number; defending: number; physical: number; goalkeeping: number;
-      status: string;
-    }> = [];
+    const rows: Array<any> = [];
 
     for (const g of generated) {
       if (rows.length >= toCreate) break;
@@ -317,6 +328,19 @@ async function ensureFreeAgents(): Promise<void> {
         defending: g.defending,
         physical: g.physical,
         goalkeeping: g.goalkeeping,
+        ambition: g.personality.ambition,
+        loyalty: g.personality.loyalty,
+        professionalism: g.personality.professionalism,
+        wageDemand: g.personality.wageDemand,
+        playingTimeDemand: g.personality.playingTimeDemand,
+        developmentFocus: g.personality.developmentFocus,
+        competitiveDrive: g.personality.competitiveDrive,
+        roleAmbition: g.personality.roleAmbition,
+        contractSecurity: g.personality.contractSecurity,
+        riskTolerance: g.personality.riskTolerance,
+        signingBonusValue: g.personality.signingBonusValue,
+        negotiationPatience: g.personality.negotiationPatience,
+        playstyles: JSON.stringify(g.playstyles),
         status: "AVAILABLE",
       });
     }

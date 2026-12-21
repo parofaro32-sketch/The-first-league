@@ -4,11 +4,14 @@ import { getCurrentUser, displayName } from "@/lib/session";
 import { createDefaultLineup, ensureBootstrapped } from "@/lib/bootstrap";
 import { logger } from "@/lib/logger";
 import { processDueScoutingJobs } from "@/lib/free-agents";
+import { ensurePlayerProfiles, ensureFreeAgentProfiles } from "@/lib/game-bootstrap";
+import { parsePlaystyles, playstyleDisplayName } from "@/lib/playstyles";
 
 export async function GET() {
   try {
     await ensureBootstrapped();
     await processDueScoutingJobs().catch(() => {});
+    await Promise.all([ensurePlayerProfiles().catch(() => {}), ensureFreeAgentProfiles().catch(() => {})]);
     const user = await getCurrentUser();
     if (!user) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
@@ -59,6 +62,7 @@ export async function GET() {
       defending: p.defending,
       physical: p.physical,
       goalkeeping: p.goalkeeping,
+      playstyles: parsePlaystyles((p as any).playstyles).map((id) => playstyleDisplayName(id)),
     }));
 
     // Only keep slots that reference players still owned by this club.

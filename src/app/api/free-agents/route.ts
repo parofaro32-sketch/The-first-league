@@ -4,11 +4,14 @@ import { ensureBootstrapped } from "@/lib/bootstrap";
 import { getCurrentUser } from "@/lib/session";
 import { logger } from "@/lib/logger";
 import { processDueScoutingJobs } from "@/lib/free-agents";
+import { ensurePlayerProfiles, ensureFreeAgentProfiles } from "@/lib/game-bootstrap";
+import { parsePlaystyles, playstyleDisplayName } from "@/lib/playstyles";
 
 export async function GET(request: Request) {
   try {
     await ensureBootstrapped();
     await processDueScoutingJobs().catch(() => {});
+    await Promise.all([ensurePlayerProfiles().catch(() => {}), ensureFreeAgentProfiles().catch(() => {})]);
 
     const user = await getCurrentUser();
     if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
@@ -40,6 +43,7 @@ export async function GET(request: Request) {
         secondaryPosition: true,
         ovr: true,
         potential: true,
+        playstyles: true,
         status: true,
         createdAt: true,
       },
@@ -67,9 +71,10 @@ export async function GET(request: Request) {
         status: a.status,
         scouted,
         scoutingJobId: report?.id ?? null,
-        // OVR/potential only when scouted (backend-enforced; not just hidden in UI)
+        // OVR/potential/playstyles only when scouted (backend-enforced; not just hidden in UI)
         ovr: scouted ? a.ovr : null,
         potential: scouted ? a.potential : null,
+        playstyles: scouted ? parsePlaystyles((a as any).playstyles).map((id) => playstyleDisplayName(id)) : [],
       };
     });
 

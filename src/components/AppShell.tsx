@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import ClubBadge from "@/components/ClubBadge";
 
-type NavKey = "menu" | "dashboard" | "tactics" | "transfers" | "free-agents" | "scouting" | "chat" | "notifications";
+export type NavKey = "menu" | "dashboard" | "tactics" | "transfers" | "free-agents" | "scouting" | "chat" | "notifications" | "league" | "kits" | "youth-camp" | "squad" | "settings";
 
 type NavState = {
   managerName: string;
@@ -75,14 +75,19 @@ export function AppShell({
   }, []);
 
   const items: Array<{ key: NavKey; label: string; href: string; badge?: number }> = [
-    { key: "menu", label: "HQ", href: "/menu" },
+    { key: "menu", label: "Main Menu", href: "/menu" },
     { key: "dashboard", label: "Club", href: "/dashboard" },
     { key: "tactics", label: "Tactics", href: "/dashboard/lineup" },
+    { key: "squad", label: "Squad", href: "/dashboard" },
     { key: "transfers", label: "Transfers", href: "/dashboard/transfers" },
     { key: "free-agents", label: "Free Agents", href: "/dashboard/free-agents" },
     { key: "scouting", label: "Scouting", href: "/dashboard/scouting" },
     { key: "chat", label: "Chat", href: "/dashboard/chat", badge: state.unreadChat },
+    { key: "league", label: "League Table", href: "/dashboard/league" },
+    { key: "kits", label: "Kits", href: "/dashboard/kits" },
+    { key: "youth-camp", label: "Youth Camp", href: "/dashboard/youth-camp" },
     { key: "notifications", label: "Inbox", href: "/dashboard/notifications", badge: state.unreadNotifications },
+    { key: "settings", label: "Settings", href: "/dashboard/settings" },
   ];
 
   return (
@@ -102,18 +107,6 @@ export function AppShell({
                 <p className="mt-1 text-[11px] text-[#8d99a5] leading-none">{state.club ? `${state.club.serverName} / ${state.club.name}` : "Manager Console"}</p>
               </div>
             </button>
-            <div className="hidden xl:flex items-center gap-1 ml-2">
-              {items.map((item) => (
-                <button
-                  key={item.key}
-                  onClick={() => router.push(item.href)}
-                  className={`nav-pill ${active === item.key ? "nav-pill-active" : ""}`}
-                >
-                  <span>{item.label}</span>
-                  {item.badge ? <span className="ml-2 inline-flex min-w-[18px] items-center justify-center rounded-full bg-[#f5c86a] px-1.5 py-0.5 text-[9px] font-800 text-[#14110a]">{item.badge}</span> : null}
-                </button>
-              ))}
-            </div>
           </div>
 
           <div className="flex items-center gap-3">
@@ -133,18 +126,17 @@ export function AppShell({
                 <p className="text-[10px] tracking-[0.14em] text-[#8d99a5] uppercase">Manager</p>
               </div>
             </div>
-            <button onClick={() => router.push("/dashboard/notifications")} className="xl:hidden relative flex h-10 w-10 items-center justify-center border border-white/10 bg-white/[0.03] text-[#d8e5dd] rounded-md">
+            <button onClick={() => router.push("/dashboard/notifications")} className="relative flex h-10 w-10 items-center justify-center border border-white/10 bg-white/[0.03] text-[#d8e5dd] rounded-md">
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 4a4 4 0 0 0-4 4v2.5L6.5 13v1h11v-1L16 10.5V8a4 4 0 0 0-4-4Z" stroke="currentColor" strokeWidth="1.5"/><path d="M10 17a2 2 0 0 0 4 0" stroke="currentColor" strokeWidth="1.5"/></svg>
               {state.unreadNotifications > 0 && <span className="absolute -top-1 -right-1 min-w-[16px] rounded-full bg-[#f5c86a] px-1 text-[9px] font-800 text-[#14110a]">{state.unreadNotifications}</span>}
             </button>
           </div>
         </div>
-        {/* Mobile nav */}
-        <div className="xl:hidden border-t border-white/6 overflow-x-auto">
-          <div className="flex items-center gap-1 px-4 py-2 min-w-max">
+        <div className="border-t border-white/6 overflow-x-auto">
+          <div className="mx-auto flex max-w-[1680px] items-center gap-1 px-4 py-2 min-w-max md:px-8">
             {items.map((item) => (
               <button
-                key={item.key}
+                key={item.key + item.href}
                 onClick={() => router.push(item.href)}
                 className={`nav-pill whitespace-nowrap ${active === item.key ? "nav-pill-active" : ""}`}
               >

@@ -24,6 +24,7 @@ model User {
   scoutingJobs   ScoutingJob[]   @relation("ManagerScoutingJobs")
   chatMessages   ChatMessage[]   @relation("UserChatMessages")
   chatReadStates ChatReadState[] @relation("UserChatReadStates")
+  contractNegotiations ContractNegotiation[] @relation("ManagerNegotiations")
 }
 
 model Session {
@@ -52,6 +53,7 @@ model Server {
   scoutingJobs     ScoutingJob[]
   chatMessages     ChatMessage[]
   chatReadStates   ChatReadState[]
+  leagueSeasons    LeagueSeason[]
 }
 
 model Club {
@@ -83,6 +85,14 @@ model Club {
   signedFreeAgents      FreeAgent[]            @relation("SignedFreeAgents")
   scoutingJobs          ScoutingJob[]
   playerContracts       PlayerContract[]
+  kits                  ClubKit[]
+  kitSelections         ClubKitSelection[]
+  youthCampBudgets      YouthCampBudget[]
+  youthCampBids         YouthCampBid[]
+  homeLeagueMatches     LeagueMatch[]          @relation("HomeClubMatches")
+  awayLeagueMatches     LeagueMatch[]          @relation("AwayClubMatches")
+  leagueStandings       LeagueStanding[]
+  contractNegotiations  ContractNegotiation[]  @relation("ClubNegotiations")
 
   @@unique([serverId, name])
   @@index([serverId])
@@ -118,6 +128,19 @@ model Player {
   defending         Int
   physical          Int
   goalkeeping       Int
+  ambition          Int               @default(50)
+  loyalty           Int               @default(50)
+  professionalism   Int               @default(50)
+  wageDemand        Int               @default(50)
+  playingTimeDemand Int               @default(50)
+  developmentFocus  Int               @default(50)
+  competitiveDrive  Int               @default(50)
+  roleAmbition      Int               @default(50)
+  contractSecurity  Int               @default(50)
+  riskTolerance     Int               @default(50)
+  signingBonusValue Int               @default(50)
+  negotiationPatience Int             @default(50)
+  playstyles        String            @default("[]")
   sortOrder         Int
   createdAt         DateTime          @default(now())
   lineupSlots       LineupSlot[]
@@ -125,6 +148,7 @@ model Player {
   transferOffers    TransferOffer[]
   contract          PlayerContract?
   transferHistory   TransferHistory[]
+  contractNegotiations ContractNegotiation[] @relation("PlayerNegotiations")
 
   @@index([clubId])
 }
@@ -301,12 +325,26 @@ model FreeAgent {
   defending         Int
   physical          Int
   goalkeeping       Int
+  ambition          Int               @default(50)
+  loyalty           Int               @default(50)
+  professionalism   Int               @default(50)
+  wageDemand        Int               @default(50)
+  playingTimeDemand Int               @default(50)
+  developmentFocus  Int               @default(50)
+  competitiveDrive  Int               @default(50)
+  roleAmbition      Int               @default(50)
+  contractSecurity  Int               @default(50)
+  riskTolerance     Int               @default(50)
+  signingBonusValue Int               @default(50)
+  negotiationPatience Int             @default(50)
+  playstyles        String            @default("[]")
   status            String        @default("AVAILABLE") // AVAILABLE, SIGNED
   signedByClubId    String?
   signedByClub      Club?         @relation("SignedFreeAgents", fields: [signedByClubId], references: [id], onDelete: SetNull)
   signedAt          DateTime?
   createdAt         DateTime      @default(now())
   scoutingJobs      ScoutingJob[]
+  contractNegotiations ContractNegotiation[] @relation("FreeAgentNegotiations")
 
   @@index([serverId, status])
   @@index([serverId, ovr])
@@ -377,5 +415,222 @@ model PlayerContract {
   squadRole         String
   signedAt          DateTime @default(now())
 
+  @@index([clubId])
+}
+
+
+model ContractNegotiation {
+  id                String   @id @default(cuid())
+  serverId          String
+  clubId            String
+  club              Club     @relation("ClubNegotiations", fields: [clubId], references: [id], onDelete: Cascade)
+  managerId         String
+  manager           User     @relation("ManagerNegotiations", fields: [managerId], references: [id], onDelete: Cascade)
+  playerId          String?
+  player            Player?  @relation("PlayerNegotiations", fields: [playerId], references: [id], onDelete: SetNull)
+  freeAgentId       String?
+  freeAgent         FreeAgent? @relation("FreeAgentNegotiations", fields: [freeAgentId], references: [id], onDelete: SetNull)
+  transferOfferId   String?
+  context           String   // TRANSFER or FREE_AGENT
+  weeklyWage        Int
+  signingBonus      Int
+  guaranteedMatches Int
+  contractLength    Int
+  squadRole         String
+  decision          String   // ACCEPTED, REJECTED, COUNTER
+  score             Int
+  reason            String
+  counterWeeklyWage Int?
+  counterSigningBonus Int?
+  counterGuaranteedMatches Int?
+  counterContractLength Int?
+  counterSquadRole  String?
+  createdAt         DateTime @default(now())
+
+  @@index([managerId, createdAt])
+  @@index([clubId, createdAt])
+  @@index([playerId])
+  @@index([freeAgentId])
+  @@index([transferOfferId])
+}
+
+model ClubKit {
+  id           String   @id @default(cuid())
+  clubId       String
+  club         Club     @relation(fields: [clubId], references: [id], onDelete: Cascade)
+  season       String   @default("2026/27")
+  type         String   // HOME, AWAY, THIRD
+  name         String
+  style        String
+  primaryColor String
+  secondaryColor String
+  accentColor  String
+  pattern      String
+  collar       String
+  sleeveTrim   String
+  shortsColor  String
+  socksColor   String
+  numberColor  String
+  badgePosition String  @default("left_chest")
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@unique([clubId, season, type])
+  @@index([clubId])
+}
+
+model ClubKitSelection {
+  id        String   @id @default(cuid())
+  clubId    String
+  club      Club     @relation(fields: [clubId], references: [id], onDelete: Cascade)
+  season    String   @default("2026/27")
+  activeType String  @default("HOME") // HOME, AWAY, THIRD
+  updatedAt DateTime @updatedAt
+  createdAt DateTime @default(now())
+
+  @@unique([clubId, season])
+  @@index([clubId])
+}
+
+model LeagueSeason {
+  id        String   @id @default(cuid())
+  serverId  String
+  server    Server   @relation(fields: [serverId], references: [id], onDelete: Cascade)
+  name      String
+  status    String   @default("PRESEASON") // PRESEASON, ACTIVE, COMPLETED
+  isCurrent Boolean  @default(true)
+  createdAt DateTime @default(now())
+  standings LeagueStanding[]
+  matches   LeagueMatch[]
+
+  @@unique([serverId, name])
+  @@index([serverId, isCurrent])
+}
+
+model LeagueStanding {
+  id           String       @id @default(cuid())
+  seasonId     String
+  season       LeagueSeason @relation(fields: [seasonId], references: [id], onDelete: Cascade)
+  clubId       String
+  club         Club         @relation(fields: [clubId], references: [id], onDelete: Cascade)
+  played       Int          @default(0)
+  won          Int          @default(0)
+  drawn        Int          @default(0)
+  lost         Int          @default(0)
+  goalsFor     Int          @default(0)
+  goalsAgainst Int          @default(0)
+  goalDifference Int        @default(0)
+  points       Int          @default(0)
+  updatedAt    DateTime     @updatedAt
+
+  @@unique([seasonId, clubId])
+  @@index([seasonId, points])
+  @@index([clubId])
+}
+
+model LeagueMatch {
+  id           String       @id @default(cuid())
+  seasonId     String
+  season       LeagueSeason @relation(fields: [seasonId], references: [id], onDelete: Cascade)
+  serverId     String
+  homeClubId   String
+  homeClub     Club         @relation("HomeClubMatches", fields: [homeClubId], references: [id], onDelete: Cascade)
+  awayClubId   String
+  awayClub     Club         @relation("AwayClubMatches", fields: [awayClubId], references: [id], onDelete: Cascade)
+  homeGoals    Int?
+  awayGoals    Int?
+  status       String       @default("SCHEDULED") // SCHEDULED, PLAYED
+  playedAt     DateTime?
+  matchweek    Int?
+  createdAt    DateTime     @default(now())
+
+  @@unique([seasonId, homeClubId, awayClubId, matchweek])
+  @@index([seasonId, status])
+  @@index([serverId])
+  @@index([homeClubId])
+  @@index([awayClubId])
+}
+
+model YouthCampSeason {
+  id              String   @id @default(cuid())
+  name            String
+  status          String   @default("UPCOMING") // UPCOMING, OPEN, CLOSED
+  startsAt        DateTime?
+  endsAt          DateTime?
+  biddingPointsDefault Int @default(60)
+  createdAt       DateTime @default(now())
+  players         YouthCampPlayer[]
+  budgets         YouthCampBudget[]
+  bids            YouthCampBid[]
+}
+
+model YouthCampPlayer {
+  id                String          @id @default(cuid())
+  seasonId          String
+  season            YouthCampSeason @relation(fields: [seasonId], references: [id], onDelete: Cascade)
+  firstName         String
+  lastName          String
+  age               Int
+  nationality       String
+  mainPosition      String
+  secondaryPosition String
+  ovr               Int
+  potential         Int
+  pace              Int
+  shooting          Int
+  passing           Int
+  dribbling         Int
+  defending         Int
+  physical          Int
+  goalkeeping       Int
+  ambition          Int             @default(50)
+  loyalty           Int             @default(50)
+  professionalism   Int             @default(50)
+  wageDemand        Int             @default(50)
+  playingTimeDemand Int             @default(50)
+  developmentFocus  Int             @default(50)
+  competitiveDrive  Int             @default(50)
+  roleAmbition      Int             @default(50)
+  contractSecurity  Int             @default(50)
+  riskTolerance     Int             @default(50)
+  signingBonusValue Int             @default(50)
+  negotiationPatience Int           @default(50)
+  playstyles        String          @default("[]")
+  createdAt         DateTime        @default(now())
+  bids              YouthCampBid[]
+
+  @@index([seasonId])
+  @@index([seasonId, ovr])
+}
+
+model YouthCampBudget {
+  id        String          @id @default(cuid())
+  seasonId  String
+  season    YouthCampSeason @relation(fields: [seasonId], references: [id], onDelete: Cascade)
+  clubId    String
+  club      Club            @relation(fields: [clubId], references: [id], onDelete: Cascade)
+  points    Int
+  createdAt DateTime        @default(now())
+  updatedAt DateTime        @updatedAt
+
+  @@unique([seasonId, clubId])
+  @@index([clubId])
+}
+
+model YouthCampBid {
+  id        String          @id @default(cuid())
+  seasonId  String
+  season    YouthCampSeason @relation(fields: [seasonId], references: [id], onDelete: Cascade)
+  playerId  String
+  player    YouthCampPlayer @relation(fields: [playerId], references: [id], onDelete: Cascade)
+  clubId    String
+  club      Club            @relation(fields: [clubId], references: [id], onDelete: Cascade)
+  amount    Int
+  status    String          @default("ACTIVE") // ACTIVE, WON, LOST, CANCELLED
+  createdAt DateTime        @default(now())
+  updatedAt DateTime        @updatedAt
+
+  @@index([seasonId, playerId])
+  @@index([seasonId, clubId])
   @@index([clubId])
 }

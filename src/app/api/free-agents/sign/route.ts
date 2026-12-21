@@ -7,9 +7,10 @@ import {
   MIN_CONTRACT_LENGTH, MAX_CONTRACT_LENGTH,
   MIN_GUARANTEED_MATCHES, MAX_GUARANTEED_MATCHES,
   MIN_SIGNING_BONUS, MIN_WAGE,
-  isSquadRole,
+  isSquadRole, formatEuro,
 } from "@/lib/transfer-market";
 import { evaluateFreeAgentContract, newId } from "@/lib/free-agents";
+import { parseMoneyInput } from "@/lib/money";
 
 export async function POST(request: Request) {
   try {
@@ -19,15 +20,15 @@ export async function POST(request: Request) {
 
     const body = await request.json().catch(() => ({} as any));
     const freeAgentId = typeof body.freeAgentId === "string" ? body.freeAgentId : "";
-    const weeklyWage = Number(body.weeklyWage);
-    const signingBonus = Number(body.signingBonus);
+    const weeklyWage = parseMoneyInput(body.weeklyWage);
+    const signingBonus = parseMoneyInput(body.signingBonus);
     const guaranteedMatches = Number(body.guaranteedMatches);
     const contractLength = Number(body.contractLength);
     const squadRole = typeof body.squadRole === "string" ? body.squadRole : "";
 
     if (!freeAgentId) return NextResponse.json({ error: "Missing freeAgentId." }, { status: 400 });
-    if (!Number.isInteger(weeklyWage) || weeklyWage < MIN_WAGE) return NextResponse.json({ error: `Weekly wage must be a whole number of at least €${MIN_WAGE}.` }, { status: 400 });
-    if (!Number.isInteger(signingBonus) || signingBonus < MIN_SIGNING_BONUS) return NextResponse.json({ error: "Signing bonus must be a whole number (0 or more)." }, { status: 400 });
+    if (weeklyWage === null || !Number.isInteger(weeklyWage) || weeklyWage < MIN_WAGE) return NextResponse.json({ error: `Weekly wage must be at least ${formatEuro(MIN_WAGE)}. Use formats like 50k or 50000.` }, { status: 400 });
+    if (signingBonus === null || !Number.isInteger(signingBonus) || signingBonus < MIN_SIGNING_BONUS) return NextResponse.json({ error: "Signing bonus must be a valid amount (0 or more). Use formats like 100k, 1m, or 0." }, { status: 400 });
     if (!Number.isInteger(guaranteedMatches) || guaranteedMatches < MIN_GUARANTEED_MATCHES || guaranteedMatches > MAX_GUARANTEED_MATCHES) {
       return NextResponse.json({ error: `Guaranteed matches must be between ${MIN_GUARANTEED_MATCHES} and ${MAX_GUARANTEED_MATCHES}.` }, { status: 400 });
     }
@@ -55,13 +56,36 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Your club cannot afford this signing bonus." }, { status: 400 });
     }
 
+    // Negotiation context
+    const previous = await db.contractNegotiation.findMany({
+      where: { managerId: user.id, freeAgentId: agent.id, context: "FREE_AGENT" },
+      orderBy: { createdAt: "desc" },
+      take: 10,
+      select: { score: true },
+    });
+    const previousOffersCount = previous.length;
+    const previousBestScore = previous.length > 0 ? Math.max(...previous.map(p => p.score)) : undefined;
+
     const evaluation = evaluateFreeAgentContract({
       agent: {
+        id: agent.id,
         ovr: agent.ovr,
         age: agent.age,
         potential: agent.potential,
         mainPosition: agent.mainPosition,
         secondaryPosition: agent.secondaryPosition,
+        ambition: (agent as any).ambition,
+        loyalty: (agent as any).loyalty,
+        professionalism: (agent as any).professionalism,
+        wageDemand: (agent as any).wageDemand,
+        playingTimeDemand: (agent as any).playingTimeDemand,
+        developmentFocus: (agent as any).developmentFocus,
+        competitiveDrive: (agent as any).competitiveDrive,
+        roleAmbition: (agent as any).roleAmbition,
+        contractSecurity: (agent as any).contractSecurity,
+        riskTolerance: (agent as any).riskTolerance,
+        signingBonusValue: (agent as any).signingBonusValue,
+        negotiationPatience: (agent as any).negotiationPatience,
       },
       clubPlayers: ownership.club.players,
       clubBudget: ownership.club.budget,
@@ -70,22 +94,85 @@ export async function POST(request: Request) {
       guaranteedMatches,
       contractLength,
       squadRole,
+      previousOffersCount,
+      previousBestScore,
     });
 
     const playerName = `${agent.firstName} ${agent.lastName}`;
 
-    if (!evaluation.accepted) {
+    // Store negotiation record (real history)
+    await db.contractNegotiation.create({
+      data: {
+        serverId: ownership.club.serverId,
+        clubId: ownership.club.id,
+        managerId: user.id,
+        freeAgentId: agent.id,
+        context: "FREE_AGENT",
+        weeklyWage,
+        signingBonus,
+        guaranteedMatches,
+        contractLength,
+        squadRole,
+        decision: evaluation.decision,
+        score: evaluation.score,
+        reason: evaluation.summary,
+        counterWeeklyWage: evaluation.counterOffer?.weeklyWage ?? null,
+        counterSigningBonus: evaluation.counterOffer?.signingBonus ?? null,
+        counterGuaranteedMatches: evaluation.counterOffer?.guaranteedMatches ?? null,
+        counterContractLength: evaluation.counterOffer?.contractLength ?? null,
+        counterSquadRole: evaluation.counterOffer?.squadRole ?? null,
+      },
+    });
+
+    if (evaluation.decision === "COUNTER") {
+      await db.notification.create({
+        data: {
+          id: newId(),
+          userId: user.id,
+          type: "CONTRACT_COUNTER",
+          title: "Free agent wants improved terms",
+          message: `${playerName} is interested but asked for improved terms. ${evaluation.summary}`,
+          data: JSON.stringify({
+            freeAgentId: agent.id,
+            playerName,
+            decision: evaluation.decision,
+            reason: evaluation.summary,
+            counterOffer: evaluation.counterOffer,
+            score: evaluation.score,
+            href: "/dashboard/free-agents",
+          }),
+          read: false,
+        },
+      });
+      return NextResponse.json({
+        ok: true,
+        accepted: false,
+        decision: evaluation.decision,
+        evaluation: {
+          score: evaluation.score,
+          reasons: evaluation.reasons,
+          positives: evaluation.positives,
+          expectedWage: evaluation.expectedWage,
+          summary: evaluation.summary,
+          counterOffer: evaluation.counterOffer,
+        },
+      });
+    }
+
+    if (evaluation.decision !== "ACCEPTED") {
       await db.notification.create({
         data: {
           id: newId(),
           userId: user.id,
           type: "FREE_AGENT_CONTRACT_REJECTED",
           title: "Free agent rejected contract",
-          message: `${playerName} rejected your contract offer. ${evaluation.reasons.join(" ")}`,
+          message: `${playerName} rejected your contract offer. ${evaluation.summary}`,
           data: JSON.stringify({
             freeAgentId: agent.id,
             playerName,
+            decision: evaluation.decision,
             reasons: evaluation.reasons,
+            summary: evaluation.summary,
             score: evaluation.score,
             href: "/dashboard/free-agents",
           }),
@@ -96,11 +183,14 @@ export async function POST(request: Request) {
       return NextResponse.json({
         ok: true,
         accepted: false,
+        decision: evaluation.decision,
         evaluation: {
           score: evaluation.score,
           reasons: evaluation.reasons,
           positives: evaluation.positives,
           expectedWage: evaluation.expectedWage,
+          summary: evaluation.summary,
+          counterOffer: null,
         },
       });
     }
@@ -153,6 +243,19 @@ export async function POST(request: Request) {
           defending: freshAgent.defending,
           physical: freshAgent.physical,
           goalkeeping: freshAgent.goalkeeping,
+          ambition: (freshAgent as any).ambition ?? 50,
+          loyalty: (freshAgent as any).loyalty ?? 50,
+          professionalism: (freshAgent as any).professionalism ?? 50,
+          wageDemand: (freshAgent as any).wageDemand ?? 50,
+          playingTimeDemand: (freshAgent as any).playingTimeDemand ?? 50,
+          developmentFocus: (freshAgent as any).developmentFocus ?? 50,
+          competitiveDrive: (freshAgent as any).competitiveDrive ?? 50,
+          roleAmbition: (freshAgent as any).roleAmbition ?? 50,
+          contractSecurity: (freshAgent as any).contractSecurity ?? 50,
+          riskTolerance: (freshAgent as any).riskTolerance ?? 50,
+          signingBonusValue: (freshAgent as any).signingBonusValue ?? 50,
+          negotiationPatience: (freshAgent as any).negotiationPatience ?? 50,
+          playstyles: (freshAgent as any).playstyles ?? "[]",
           sortOrder,
         },
       });
@@ -192,7 +295,7 @@ export async function POST(request: Request) {
           userId: user.id,
           type: "FREE_AGENT_SIGNED",
           title: "Free agent signed",
-          message: `${playerName} accepted your contract offer and joined ${freshClub.name}. Signing bonus: €${signingBonus.toLocaleString("en-US")}.`,
+          message: `${playerName} accepted your contract offer and joined ${freshClub.name}. ${evaluation.summary}`,
           data: JSON.stringify({
             freeAgentId: freshAgent.id,
             playerId: player.id,
@@ -213,11 +316,14 @@ export async function POST(request: Request) {
     return NextResponse.json({
       ok: true,
       accepted: true,
+      decision: "ACCEPTED",
       evaluation: {
         score: evaluation.score,
         reasons: evaluation.reasons,
         positives: evaluation.positives,
         expectedWage: evaluation.expectedWage,
+        summary: evaluation.summary,
+        counterOffer: null,
       },
       player: { id: result.playerId, name: playerName },
       club: { budget: result.nextBudget },

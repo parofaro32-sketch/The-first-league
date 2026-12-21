@@ -23,6 +23,7 @@ type Player = {
   defending: number;
   physical: number;
   goalkeeping: number;
+  playstyles?: string[];
 };
 
 type SlotData = {
@@ -720,7 +721,7 @@ export default function LineupEditorPage() {
                           onClick={(e) => e.preventDefault()}
                           aria-label={player ? `${player.name}, ${slotDef.position}` : `Empty ${slotDef.position} slot`}
                         >
-                          <div className={`relative flex h-12 w-12 items-center justify-center rounded-full border-2 shadow-[0_8px_18px_rgba(0,0,0,0.4)] transition-all md:h-[54px] md:w-[54px] ${
+                          <div className={`relative flex h-10 w-10 items-center justify-center rounded-full border-2 shadow-[0_8px_18px_rgba(0,0,0,0.4)] transition-all md:h-12 md:w-12 ${
                             isSelected ? "scale-110 ring-2 ring-[#f5c86a] ring-offset-2 ring-offset-[#196c3f]" : "hover:scale-105"
                           }`}
                             style={{
@@ -729,20 +730,20 @@ export default function LineupEditorPage() {
                               borderColor: isSelected ? "#f5c86a" : "rgba(255,255,255,0.85)",
                             }}
                           >
-                            <span className="font-display text-[13px] font-800 md:text-[15px]">{player ? player.ovr : "--"}</span>
-                            <span className={`absolute -bottom-1 -right-1 flex h-5 min-w-5 items-center justify-center rounded-sm px-1 font-display text-[8px] font-800 tracking-[0.04em] ${
+                            <span className="font-display text-[12px] font-800 md:text-[14px]">{player ? player.ovr : "--"}</span>
+                            <span className={`absolute -bottom-1 -right-1 flex h-[18px] min-w-[18px] items-center justify-center rounded-sm px-1 font-display text-[7px] font-800 tracking-[0.04em] ${
                               isGK ? "bg-[#e7c66a] text-[#1a1a10]" : "bg-[#0f1a16] text-[#f3f6f8]"
                             }`} style={{ border: "1px solid rgba(255,255,255,0.25)" }}>
                               {slotDef.position}
                             </span>
                           </div>
-                          <div className={`mt-2 min-w-[78px] max-w-[100px] rounded-sm px-1.5 py-1 text-center shadow-md backdrop-blur-[1px] ${
+                          <div className={`mt-1.5 min-w-[68px] max-w-[90px] rounded-sm px-1.5 py-0.5 text-center shadow-md backdrop-blur-[1px] ${
                             isSelected ? "bg-[#f5c86a] text-[#14110a]" : "bg-black/70 text-white"
                           }`}>
-                            <p className="truncate text-[9px] font-800 uppercase tracking-[0.03em] md:text-[10px]">
+                            <p className="truncate text-[8px] font-800 uppercase tracking-[0.03em] md:text-[9px]">
                               {player ? player.lastName : "Empty"}
                             </p>
-                            <p className={`text-[8px] font-700 tracking-[0.08em] uppercase ${isSelected ? "text-[#173016]" : "text-[#d5dde5]"}`}>
+                            <p className={`text-[7px] font-700 tracking-[0.08em] uppercase ${isSelected ? "text-[#173016]" : "text-[#d5dde5]"}`}>
                               {player ? player.mainPosition : slotDef.position}
                             </p>
                           </div>

@@ -16,6 +16,7 @@ type Player = {
   ovr: number;
   mainPosition: string;
   secondaryPosition: string;
+  playstyles?: string[];
 };
 
 type Slot = {
@@ -367,6 +368,7 @@ export default function DashboardPage() {
                     <th className="py-3 pr-3 font-semibold">Age</th>
                     <th className="py-3 pr-3 font-semibold">Nat</th>
                     <th className="py-3 pr-3 font-semibold">OVR</th>
+                    <th className="py-3 pr-3 font-semibold">Playstyles</th>
                     <th className="py-3 font-semibold">Status</th>
                   </tr>
                 </thead>
@@ -387,6 +389,14 @@ export default function DashboardPage() {
                       <td className="py-3 pr-3 text-[#c9d4de]">{p.nationality}</td>
                       <td className="py-3 pr-3">
                         <span className={`font-display text-base font-800 ${p.ovr >= 80 ? "text-[#f5c86a]" : p.ovr >= 72 ? "text-[#7ee6c3]" : "text-[#d7e1ea]"}`}>{p.ovr}</span>
+                      </td>
+                      <td className="py-3 pr-3">
+                        <div className="flex flex-wrap gap-1">
+                          {(p.playstyles || []).length > 0 ? (p.playstyles || []).slice(0, 2).map((s) => (
+                            <span key={s} className="rounded border border-white/10 bg-white/[0.04] px-1.5 py-0.5 text-[9px] text-[#cfd8e1] whitespace-nowrap">{s.replace(/_/g, ' ')}</span>
+                          )) : <span className="text-[11px] text-[#7f8c98]">—</span>}
+                          {(p.playstyles || []).length > 2 ? <span className="text-[9px] text-[#8d99a6]">+{(p.playstyles || []).length - 2}</span> : null}
+                        </div>
                       </td>
                       <td className="py-3">
                         <span className={`inline-flex rounded border px-2 py-1 text-[10px] font-700 tracking-[0.1em] uppercase ${p.status === "Starter" ? "border-[#f5c86a]/25 bg-[#f5c86a]/10 text-[#f5c86a]" : "border-white/10 bg-white/[0.03] text-[#aab6c1]"}`}>

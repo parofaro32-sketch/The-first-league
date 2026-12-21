@@ -33,6 +33,8 @@ type ScoutingJob = {
     summary: string;
     strengths: string[];
     risks: string[];
+    playstyles?: string[];
+    playstyleIds?: string[];
   };
 };
 
@@ -234,6 +236,14 @@ function ScoutingContent() {
                           <ul className="mt-3 space-y-2 text-sm text-[#efe3c8]">
                             {(selectedJob.report?.risks && selectedJob.report.risks.length > 0 ? selectedJob.report.risks : ["No major concerns flagged."]).map((s) => <li key={s}>• {s}</li>)}
                           </ul>
+                        </div>
+                      </div>
+                      <div className="mt-4 rounded-lg border border-white/8 bg-white/[0.02] p-4">
+                        <p className="font-display text-[10px] tracking-[0.16em] text-[#8d99a6] uppercase">Playstyles</p>
+                        <div className="mt-3 flex flex-wrap gap-2">
+                          {(selectedJob.report?.playstyles && selectedJob.report.playstyles.length > 0) ? selectedJob.report.playstyles.map((ps) => (
+                            <span key={ps} className="rounded border border-[#f5c86a]/20 bg-[#f5c86a]/[0.06] px-2 py-1 text-[10px] text-[#f0e2b8]">{ps}</span>
+                          )) : <span className="text-sm text-[#8d99a6]">No standout playstyle identified.</span>}
                         </div>
                       </div>
                       <div className="mt-5 flex flex-wrap gap-3">

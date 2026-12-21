@@ -71,6 +71,7 @@ export async function POST(
               playerName,
               fee: offer.fee,
               sellerClubName: offer.sellerClub.name,
+              href: "/dashboard/transfers",
             }),
           },
         });
@@ -113,6 +114,7 @@ export async function POST(
               playerId: offer.playerId,
               playerName,
               fee: other.fee,
+              href: "/dashboard/transfers",
             }),
           },
         });
@@ -131,6 +133,7 @@ export async function POST(
             playerName,
             fee: offer.fee,
             sellerClubName: offer.sellerClub.name,
+            href: "/dashboard/transfers",
           }),
         },
       });
