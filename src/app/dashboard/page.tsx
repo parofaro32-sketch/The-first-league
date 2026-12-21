@@ -157,6 +157,25 @@ export default function DashboardPage() {
       setErrorKind("other");
       setLoadState("ready");
       hasLoadedRef.current = true;
+
+      // No-DB fallback: re-apply lost free-agent signings after ephemeral /tmp reset.
+      if (attempt === 0) {
+        void (async () => {
+          try {
+            const { reconcileFreeAgentBackups } = await import("@/lib/client-recovery");
+            const r = await reconcileFreeAgentBackups();
+            if (r.restored > 0 && mountedRef.current) {
+              const ac2 = new AbortController();
+              const t2 = setTimeout(() => ac2.abort(), 15000);
+              try {
+                const res2 = await fetch("/api/dashboard", { cache: "no-store", signal: ac2.signal });
+                const j2 = await res2.json().catch(() => null);
+                if (res2.ok && j2 && mountedRef.current) setData(j2 as DashboardData);
+              } finally { clearTimeout(t2); }
+            }
+          } catch {}
+        })();
+      }
     } catch (e) {
       if (!mountedRef.current) return;
       if (attempt < 4) { inFlightRef.current = false; scheduleRetry(900 * (attempt + 1)); return; }

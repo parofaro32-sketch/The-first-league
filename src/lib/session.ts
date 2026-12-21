@@ -48,7 +48,7 @@ export function buildRecoveryTokenForUser(user: {
   managerName?: string | null;
   username?: string | null;
   email?: string | null;
-  ownership?: { clubId: string } | null;
+  ownership?: { clubId: string; club?: { name?: string | null; server?: { name?: string | null } | null } | null } | null;
 }): string | null {
   if (!user.discordId) return null;
   return createRecoveryToken({
@@ -58,6 +58,8 @@ export function buildRecoveryTokenForUser(user: {
     un: user.username ?? null,
     em: user.email ?? null,
     cid: user.ownership?.clubId ?? null,
+    cn: user.ownership?.club?.name ?? null,
+    sn: user.ownership?.club?.server?.name ?? null,
   });
 }
 
@@ -112,26 +114,42 @@ async function getUserByDiscordId(discordId: string) {
 async function restoreOwnershipIfMissing(user: CurrentUser, recovery: RecoveryPayload): Promise<CurrentUser> {
   if (user.ownership?.clubId) return user;
   const clubId = recovery.cid;
-  if (!clubId) return user;
+  const clubName = recovery.cn ?? null;
+  const serverName = recovery.sn ?? null;
+  if (!clubId && !(clubName && serverName)) return user;
 
   try {
     // Confirm the club exists in this DB (seed may differ in edge cases).
-    const club = await db.club.findUnique({ where: { id: clubId }, select: { id: true, serverId: true } });
+    let club = clubId
+      ? await db.club.findUnique({ where: { id: clubId }, select: { id: true, serverId: true, name: true } })
+      : null;
+
+    // Fallback for fresh-bootstrapped DBs where IDs differ: match by server+club name.
+    if (!club && clubName && serverName) {
+      club = await db.club.findFirst({
+        where: { name: clubName, server: { name: serverName } },
+        select: { id: true, serverId: true, name: true },
+      });
+      if (club) {
+        logger.info("session.restoreOwnershipIfMissing: matched club by name fallback", { clubId: club.id, clubName, serverName, userId: user.id });
+      }
+    }
+
     if (!club) {
-      logger.warn("session.restoreOwnershipIfMissing: recovery clubId not found in DB", { clubId, userId: user.id });
+      logger.warn("session.restoreOwnershipIfMissing: recovery club not found in DB", { clubId, clubName, serverName, userId: user.id });
       return user;
     }
 
     // Never steal an owned club.
-    const existingOwner = await db.clubOwnership.findUnique({ where: { clubId }, select: { userId: true } });
+    const existingOwner = await db.clubOwnership.findUnique({ where: { clubId: club.id }, select: { userId: true } });
     if (existingOwner && existingOwner.userId !== user.id) {
-      logger.warn("session.restoreOwnershipIfMissing: club already owned by another user", { clubId, ownerId: existingOwner.userId, userId: user.id });
+      logger.warn("session.restoreOwnershipIfMissing: club already owned by another user", { clubId: club.id, ownerId: existingOwner.userId, userId: user.id });
       return user;
     }
 
     // If this user already owns a different club in DB, keep DB truth.
     const own = await db.clubOwnership.findUnique({ where: { userId: user.id }, select: { clubId: true } });
-    if (own && own.clubId !== clubId) {
+    if (own && own.clubId !== club.id) {
       return (await getUserById(user.id)) ?? user;
     }
 
@@ -139,13 +157,13 @@ async function restoreOwnershipIfMissing(user: CurrentUser, recovery: RecoveryPa
       await db.clubOwnership.create({
         data: {
           userId: user.id,
-          clubId,
+          clubId: club.id,
         },
       });
       logger.info("session.restoreOwnershipIfMissing: restored ownership from recovery cookie", {
         userId: user.id,
         discordId: user.discordId,
-        clubId,
+        clubId: club.id,
       });
     }
 

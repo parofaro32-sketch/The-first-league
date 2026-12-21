@@ -104,7 +104,10 @@ export async function POST(request: Request) {
       managerName: user.managerName,
       username: user.username,
       email: user.email,
-      ownership: { clubId: result.club.id },
+      ownership: {
+        clubId: result.club.id,
+        club: { name: result.club.name, server: { name: result.club.serverName } },
+      },
     };
     const response = NextResponse.json({
       ok: true,

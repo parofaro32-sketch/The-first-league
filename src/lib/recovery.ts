@@ -13,6 +13,8 @@ export type RecoveryPayload = {
   un?: string | null;
   em?: string | null;
   cid?: string | null; // clubId
+  cn?: string | null;  // club name fallback
+  sn?: string | null;  // server name fallback
   iat: number;
   exp: number;
 };
@@ -49,6 +51,8 @@ export function createRecoveryToken(payload: Omit<RecoveryPayload, "v" | "iat" |
     un: payload.un ?? null,
     em: payload.em ?? null,
     cid: payload.cid ?? null,
+    cn: payload.cn ?? null,
+    sn: payload.sn ?? null,
     iat: now,
     exp: now + RECOVERY_MAX_AGE_SECONDS,
   };

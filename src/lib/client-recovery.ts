@@ -56,3 +56,81 @@ export async function tryRestoreAuthFromLocalToken(): Promise<any | null> {
     return null;
   }
 }
+
+const FA_SIGN_BACKUP_KEY = "pd_fa_sign_backups_v1";
+
+export function getFaSignBackups(): any[] {
+  if (typeof window === "undefined") return [];
+  try {
+    const raw = localStorage.getItem(FA_SIGN_BACKUP_KEY);
+    const p = raw ? JSON.parse(raw) : [];
+    return Array.isArray(p) ? p : [];
+  } catch {
+    return [];
+  }
+}
+
+export function setFaSignBackups(list: any[]) {
+  if (typeof window === "undefined") return;
+  try {
+    localStorage.setItem(FA_SIGN_BACKUP_KEY, JSON.stringify(list.slice(-50)));
+  } catch {}
+}
+
+export async function reconcileFreeAgentBackups(): Promise<{ restored: number }> {
+  if (typeof window === "undefined") return { restored: 0 };
+  let backups = getFaSignBackups();
+  if (backups.length === 0) return { restored: 0 };
+
+  try {
+    const res = await fetch("/api/free-agents?limit=200&sort=ovr_desc", { cache: "no-store" });
+    const json = await res.json().catch(() => null);
+    if (!res?.ok || !Array.isArray(json?.agents)) return { restored: 0 };
+
+    const agents = json.agents as any[];
+    const availableIds = new Set(agents.map((a: any) => a.id));
+    const byName = new Map(agents.map((a: any) => [String(a.name || "").toLowerCase(), a.id]));
+
+    const toReconcile: any[] = [];
+    for (const b of backups) {
+      if (!b?.freeAgentId) continue;
+      if (availableIds.has(b.freeAgentId)) {
+        toReconcile.push(b);
+        continue;
+      }
+      const nameId = b.playerName ? byName.get(String(b.playerName).toLowerCase()) : null;
+      if (nameId) toReconcile.push({ ...b, freeAgentId: nameId });
+    }
+
+    let restored = 0;
+    for (const b of toReconcile.slice(0, 3)) {
+      try {
+        const rr = await fetch("/api/free-agents/sign", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            freeAgentId: b.freeAgentId,
+            weeklyWage: b.weeklyWage,
+            signingBonus: b.signingBonus,
+            guaranteedMatches: b.guaranteedMatches,
+            contractLength: b.contractLength,
+            squadRole: b.squadRole,
+          }),
+        });
+        const jj = await rr.json().catch(() => ({}));
+        if (rr.ok && jj.accepted) {
+          restored++;
+          backups = getFaSignBackups().map((x: any) => x?.freeAgentId === b.freeAgentId ? { ...x, playerId: jj.player?.id ?? x.playerId ?? null } : x);
+          setFaSignBackups(backups);
+        } else if (rr.status === 409) {
+          // no longer available in this DB instance
+          backups = getFaSignBackups().filter((x: any) => x?.freeAgentId !== b.freeAgentId);
+          setFaSignBackups(backups);
+        }
+      } catch {}
+    }
+    return { restored };
+  } catch {
+    return { restored: 0 };
+  }
+}

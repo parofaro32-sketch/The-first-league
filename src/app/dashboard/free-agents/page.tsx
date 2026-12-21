@@ -24,6 +24,27 @@ function money(n: number) { return formatMoney(n); }
 function parsedPreview(v: string): string | null { const n = parseMoneyInput(v); return n === null ? null : formatMoney(n); }
 function playstyleLabel(id: string): string { return id.split('_').map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(' '); }
 
+const FA_SIGN_BACKUP_KEY = "pd_fa_sign_backups_v1";
+function loadFaSignBackups(): any[] {
+  if (typeof window === "undefined") return [];
+  try { const raw = localStorage.getItem(FA_SIGN_BACKUP_KEY); const p = raw ? JSON.parse(raw) : []; return Array.isArray(p) ? p : []; } catch { return []; }
+}
+function saveFaSignBackup(entry: any) {
+  if (typeof window === "undefined") return;
+  try {
+    const list = loadFaSignBackups().filter((x: any) => x?.freeAgentId !== entry?.freeAgentId);
+    list.push({ ...entry, savedAt: Date.now(), v: 1 });
+    localStorage.setItem(FA_SIGN_BACKUP_KEY, JSON.stringify(list.slice(-50)));
+  } catch {}
+}
+function clearFaSignBackup(freeAgentId: string) {
+  if (typeof window === "undefined") return;
+  try {
+    const list = loadFaSignBackups().filter((x: any) => x?.freeAgentId !== freeAgentId);
+    localStorage.setItem(FA_SIGN_BACKUP_KEY, JSON.stringify(list));
+  } catch {}
+}
+
 export default function FreeAgentsPage() {
   const router = useRouter();
   const [loading, setLoading] = useState(true);
@@ -65,9 +86,62 @@ export default function FreeAgentsPage() {
         if (json.error === "NO_CLUB") { router.push("/servers"); return; }
         throw new Error(json.error || "Failed to load free agents.");
       }
-      setAgents(json.agents || []);
+      let nextAgents = (json.agents || []) as Agent[];
+      setAgents(nextAgents);
       setMyClub(json.myClub || null);
       setServerName(json.server?.name || "");
+
+      // No-DB fallback: if a locally-backed signed free agent is back in the available
+      // pool after a /tmp DB reset, re-apply the same accepted signing automatically.
+      try {
+        const backups = loadFaSignBackups();
+        const availableIds = new Set(nextAgents.map((a: Agent) => a.id));
+        const byName = new Map(nextAgents.map((a: Agent) => [String((a as any).name || "").toLowerCase(), a.id]));
+        const toReconcile: any[] = [];
+        for (const b of backups) {
+          if (!b?.freeAgentId) continue;
+          if (availableIds.has(b.freeAgentId)) { toReconcile.push(b); continue; }
+          const nameId = b.playerName ? byName.get(String(b.playerName).toLowerCase()) : null;
+          if (nameId) { toReconcile.push({ ...b, freeAgentId: nameId }); }
+        }
+        if (toReconcile.length > 0) {
+          let changed = false;
+          for (const b of toReconcile.slice(0, 3)) {
+            try {
+              const rr = await fetch("/api/free-agents/sign", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                  freeAgentId: b.freeAgentId,
+                  weeklyWage: b.weeklyWage,
+                  signingBonus: b.signingBonus,
+                  guaranteedMatches: b.guaranteedMatches,
+                  contractLength: b.contractLength,
+                  squadRole: b.squadRole,
+                }),
+              });
+              const jj = await rr.json().catch(() => ({}));
+              if (rr.ok && jj.accepted) {
+                changed = true;
+                saveFaSignBackup({ ...b, playerId: jj.player?.id ?? b.playerId ?? null });
+              } else if (rr.status === 409) {
+                // already signed/unavailable in this DB instance
+                clearFaSignBackup(b.freeAgentId);
+              }
+            } catch {}
+          }
+          if (changed) {
+            const res2 = await fetch(`/api/free-agents?${params.toString()}`, { cache: "no-store" });
+            const j2 = await res2.json().catch(() => ({}));
+            if (res2.ok && Array.isArray(j2.agents)) {
+              nextAgents = j2.agents;
+              setAgents(j2.agents);
+            }
+            if (res2.ok && j2.myClub) setMyClub(j2.myClub);
+            setNotice({ type: "ok", text: "Recovered your signed free agent after a temporary server reset." });
+          }
+        }
+      } catch {}
     } catch (e) {
       setError(e instanceof Error ? e.message : "Failed to load free agents.");
     } finally {
@@ -134,6 +208,18 @@ export default function FreeAgentsPage() {
       const json = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(json.error || "Failed to submit contract offer.");
       if (json.accepted) {
+        saveFaSignBackup({
+          freeAgentId: target.id,
+          playerName: target.name,
+          mainPosition: (target as any).mainPosition ?? null,
+          ovr: (target as any).ovr ?? null,
+          weeklyWage: wageVal,
+          signingBonus: bonusVal,
+          guaranteedMatches: Number(guaranteedMatches),
+          contractLength: Number(contractLength),
+          squadRole,
+          playerId: json.player?.id ?? null,
+        });
         setNotice({ type: "ok", text: `${target.name} accepted the contract and joined your club. ${json.evaluation?.summary || ""}` });
         setTarget(null);
         await load();

@@ -22,6 +22,34 @@ function fmtDay(iso: string) {
   return d.toLocaleDateString("en-GB", { weekday: "short", day: "2-digit", month: "short" });
 }
 
+function chatBackupKey(serverId: string) { return `pd_chat_backup_v1:${serverId}`; }
+function loadChatBackup(serverId: string): ChatMessage[] {
+  if (typeof window === "undefined") return [];
+  try {
+    const raw = localStorage.getItem(chatBackupKey(serverId));
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.filter((m: any) => m && typeof m.id === "string" && typeof m.body === "string") : [];
+  } catch { return []; }
+}
+function saveChatBackup(serverId: string, messages: ChatMessage[]) {
+  if (typeof window === "undefined") return;
+  try { localStorage.setItem(chatBackupKey(serverId), JSON.stringify(messages.slice(-300))); } catch {}
+}
+function mergeMessages(...groups: ChatMessage[][]): ChatMessage[] {
+  const seen = new Set<string>();
+  const out: ChatMessage[] = [];
+  for (const g of groups) {
+    for (const m of g) {
+      if (!m?.id || seen.has(m.id)) continue;
+      seen.add(m.id);
+      out.push(m);
+    }
+  }
+  out.sort((x, y) => new Date(x.createdAt).getTime() - new Date(y.createdAt).getTime());
+  return out.slice(-300);
+}
+
 export default function ChatPage() {
   const router = useRouter();
   const [messages, setMessages] = useState<ChatMessage[]>([]);
@@ -36,6 +64,7 @@ export default function ChatPage() {
   const listRef = useRef<HTMLDivElement | null>(null);
   const lastIdRef = useRef<string | null>(null);
   const stickToBottomRef = useRef(true);
+  const serverIdRef = useRef<string | null>(null);
 
   const scrollToBottom = (force = false) => {
     const el = listRef.current;
@@ -58,19 +87,27 @@ export default function ChatPage() {
         if (json.error === "NO_CLUB") { router.push("/servers"); return; }
         throw new Error(json.error || "Failed to load chat.");
       }
+      const sid = (json.server?.id as string | undefined) || serverIdRef.current;
+      if (sid) serverIdRef.current = sid;
       setServerName(json.server?.name || "");
       setMeUserId(json.me?.userId || null);
       setMyClubName(json.me?.clubName || "");
       const incoming = (json.messages || []) as ChatMessage[];
       if (initial) {
-        setMessages(incoming);
+        const backup = sid ? loadChatBackup(sid) : [];
+        const merged = mergeMessages(backup, incoming);
+        setMessages(merged);
+        if (sid) saveChatBackup(sid, merged);
       } else if (incoming.length > 0) {
         setMessages((prev) => {
-          const seen = new Set(prev.map((m) => m.id));
-          const merged = [...prev];
-          for (const m of incoming) if (!seen.has(m.id)) merged.push(m);
-          return merged.slice(-200);
+          const merged = mergeMessages(prev, incoming);
+          const id = serverIdRef.current;
+          if (id) saveChatBackup(id, merged);
+          return merged;
         });
+      } else if (initial) {
+        const backup = sid ? loadChatBackup(sid) : [];
+        if (backup.length > 0) setMessages(backup);
       }
       if (incoming.length > 0) {
         lastIdRef.current = incoming[incoming.length - 1].id;
@@ -114,8 +151,10 @@ export default function ChatPage() {
       if (!res.ok) throw new Error(json.error || "Failed to send message.");
       const msg = json.message as ChatMessage;
       setMessages((prev) => {
-        if (prev.some((m) => m.id === msg.id)) return prev;
-        return [...prev, msg].slice(-200);
+        const merged = mergeMessages(prev, [msg]);
+        const sid = serverIdRef.current;
+        if (sid) saveChatBackup(sid, merged);
+        return merged;
       });
       lastIdRef.current = msg.id;
       setText("");
