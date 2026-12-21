@@ -70,9 +70,9 @@ let playerProfilesDone = false;
 export async function ensurePlayerProfiles(): Promise<void> {
   if (playerProfilesDone) return;
   // Backfill players that still have default personality (all 50s) - indicates pre-feature rows.
-  // Bounded per invocation so serverless bootstrap stays responsive; re-entrant.
-  const batchSize = 500;
-  const maxPerInvocation = 500;
+  // Small bounded batch; uses transactions to stay fast on remote Postgres (Neon/Vercel).
+  const batchSize = 50;
+  const maxPerInvocation = 100;
   let total = 0;
   while (total < maxPerInvocation) {
     const players: any[] = await db.player.findMany({
@@ -91,32 +91,29 @@ export async function ensurePlayerProfiles(): Promise<void> {
     });
     if (players.length === 0) { playerProfilesDone = true; break; }
 
-    const concurrency = 25;
-    for (let i = 0; i < players.length; i += concurrency) {
-      const chunk = players.slice(i, i + concurrency);
-      await Promise.all(chunk.map(async (p) => {
-        const potential = Math.max(p.ovr, Math.min(99, Math.round(p.ovr + Math.max(0, 27 - p.age) * 1.2 + (p.ovr >= 85 ? 3 : p.ovr >= 78 ? 2 : p.ovr >= 72 ? 1 : 0))));
-        const personality = generatePersonality(p.id, { ovr: p.ovr, age: p.age, potential, position: p.mainPosition });
-        const playstyles = (p.playstyles && p.playstyles !== '[]') ? p.playstyles : JSON.stringify(generatePlaystylesForPlayer({
-          id: p.id, mainPosition: p.mainPosition, ovr: p.ovr, age: p.age,
-          pace: p.pace, shooting: p.shooting, passing: p.passing, dribbling: p.dribbling, defending: p.defending, physical: p.physical, goalkeeping: p.goalkeeping,
-        }, p.id));
-        await db.player.update({ where: { id: p.id }, data: { ...personality, playstyles } });
-      }));
-    }
+    const updates = players.map((p) => {
+      const potential = Math.max(p.ovr, Math.min(99, Math.round(p.ovr + Math.max(0, 27 - p.age) * 1.2 + (p.ovr >= 85 ? 3 : p.ovr >= 78 ? 2 : p.ovr >= 72 ? 1 : 0))));
+      const personality = generatePersonality(p.id, { ovr: p.ovr, age: p.age, potential, position: p.mainPosition });
+      const playstyles = (p.playstyles && p.playstyles !== '[]') ? p.playstyles : JSON.stringify(generatePlaystylesForPlayer({
+        id: p.id, mainPosition: p.mainPosition, ovr: p.ovr, age: p.age,
+        pace: p.pace, shooting: p.shooting, passing: p.passing, dribbling: p.dribbling, defending: p.defending, physical: p.physical, goalkeeping: p.goalkeeping,
+      }, p.id));
+      return db.player.update({ where: { id: p.id }, data: { ...personality, playstyles } });
+    });
+    await db.$transaction(updates);
+
     total += players.length;
     if (players.length < batchSize) break;
   }
   if (total > 0) logger.info('bootstrap: backfilled player profiles batch', { total, cappedAt: maxPerInvocation });
-  // If we didn't hit the cap, we're done.
   if (total < maxPerInvocation) playerProfilesDone = true;
 }
 
 let freeAgentProfilesDone = false;
 export async function ensureFreeAgentProfiles(): Promise<void> {
   if (freeAgentProfilesDone) return;
-  const batchSize = 500;
-  const maxPerInvocation = 500;
+  const batchSize = 50;
+  const maxPerInvocation = 100;
   let total = 0;
   while (total < maxPerInvocation) {
     const agents: any[] = await db.freeAgent.findMany({
@@ -134,19 +131,16 @@ export async function ensureFreeAgentProfiles(): Promise<void> {
       },
     });
     if (agents.length === 0) { freeAgentProfilesDone = true; break; }
-    const concurrency = 25;
-    for (let i = 0; i < agents.length; i += concurrency) {
-      const chunk = agents.slice(i, i + concurrency);
-      await Promise.all(chunk.map(async (p) => {
-        const potential = p.potential ?? Math.max(p.ovr, Math.min(99, Math.round(p.ovr + Math.max(0, 27 - p.age) * 1.2)));
-        const personality = generatePersonality(p.id, { ovr: p.ovr, age: p.age, potential, position: p.mainPosition });
-        const playstyles = (p.playstyles && p.playstyles !== '[]') ? p.playstyles : JSON.stringify(generatePlaystylesForPlayer({
-          id: p.id, mainPosition: p.mainPosition, ovr: p.ovr, age: p.age,
-          pace: p.pace, shooting: p.shooting, passing: p.passing, dribbling: p.dribbling, defending: p.defending, physical: p.physical, goalkeeping: p.goalkeeping,
-        }, p.id));
-        await db.freeAgent.update({ where: { id: p.id }, data: { ...personality, playstyles } });
-      }));
-    }
+    const updates = agents.map((p) => {
+      const potential = p.potential ?? Math.max(p.ovr, Math.min(99, Math.round(p.ovr + Math.max(0, 27 - p.age) * 1.2)));
+      const personality = generatePersonality(p.id, { ovr: p.ovr, age: p.age, potential, position: p.mainPosition });
+      const playstyles = (p.playstyles && p.playstyles !== '[]') ? p.playstyles : JSON.stringify(generatePlaystylesForPlayer({
+        id: p.id, mainPosition: p.mainPosition, ovr: p.ovr, age: p.age,
+        pace: p.pace, shooting: p.shooting, passing: p.passing, dribbling: p.dribbling, defending: p.defending, physical: p.physical, goalkeeping: p.goalkeeping,
+      }, p.id));
+      return db.freeAgent.update({ where: { id: p.id }, data: { ...personality, playstyles } });
+    });
+    await db.$transaction(updates);
     total += agents.length;
     if (agents.length < batchSize) break;
   }

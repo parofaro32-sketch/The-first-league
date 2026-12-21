@@ -9,7 +9,8 @@ export async function GET() {
   try {
     await ensureBootstrapped();
     await ensureGameFeatures().catch(() => {});
-    await Promise.all([ensurePlayerProfiles().catch(() => {}), ensureFreeAgentProfiles().catch(() => {})]);
+    // Non-blocking: profile backfill is additive/idempotent and must not slow page loads.
+    void Promise.all([ensurePlayerProfiles().catch(() => {}), ensureFreeAgentProfiles().catch(() => {})]);
     const user = await getCurrentUser();
     if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 

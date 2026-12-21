@@ -1,14 +1,14 @@
 import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
-import { ensureBootstrapped } from "@/lib/bootstrap";
+import { ensureSchemaReady } from "@/lib/bootstrap";
 import { getCurrentUser } from "@/lib/session";
 import { processDueScoutingJobs } from "@/lib/free-agents";
 import { logger } from "@/lib/logger";
 
 export async function GET(request: Request) {
   try {
-    await ensureBootstrapped();
-    await processDueScoutingJobs().catch(() => {});
+    await ensureSchemaReady();
+    void processDueScoutingJobs().catch(() => {});
     const user = await getCurrentUser();
     if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 

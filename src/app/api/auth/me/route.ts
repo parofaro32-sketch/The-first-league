@@ -1,12 +1,12 @@
 import { NextResponse } from "next/server";
 import { getCurrentUser, getSupabaseAuthUser, displayName } from "@/lib/session";
 import { logger } from "@/lib/logger";
-import { ensureBootstrapped } from "@/lib/bootstrap";
+import { ensureSchemaReady } from "@/lib/bootstrap";
 import { isSupabaseConfigured } from "@/lib/supabase/env";
 
 export async function GET() {
   try {
-    await ensureBootstrapped();
+    await ensureSchemaReady();
 
     const configured = isSupabaseConfigured();
     const user = await getCurrentUser();
