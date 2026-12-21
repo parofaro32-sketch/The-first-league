@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { ensureBootstrapped } from "@/lib/bootstrap";
+import { ensureGameFeatures } from "@/lib/game-bootstrap";
 import { getCurrentUser } from "@/lib/session";
 import { logger } from "@/lib/logger";
 import { simulateNextMatchweek } from "@/lib/league";
@@ -8,6 +9,7 @@ import { simulateNextMatchweek } from "@/lib/league";
 export async function POST() {
   try {
     await ensureBootstrapped();
+    await ensureGameFeatures().catch(() => {});
     const user = await getCurrentUser();
     if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 

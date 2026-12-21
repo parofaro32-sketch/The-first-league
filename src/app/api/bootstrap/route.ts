@@ -6,7 +6,7 @@ import { isEphemeralVercelSqlite, getDatabaseUrl } from "@/lib/db";
 export async function GET() {
   try {
     const timeout = new Promise<never>((_, reject) =>
-      setTimeout(() => reject(new Error("Bootstrap timed out. Database connection is too slow or unreachable. Check DATABASE_URL.")), 20000)
+      setTimeout(() => reject(new Error("Bootstrap timed out. Database connection is too slow or unreachable. Check DATABASE_URL and that the database is awake/reachable.")), 45000)
     );
     await Promise.race([ensureBootstrapped(), timeout]);
     const ephemeral = isEphemeralVercelSqlite();

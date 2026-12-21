@@ -1,12 +1,14 @@
 import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { ensureBootstrapped } from "@/lib/bootstrap";
+import { ensureGameFeatures } from "@/lib/game-bootstrap";
 import { getCurrentUser } from "@/lib/session";
 import { logger } from "@/lib/logger";
 
 export async function GET() {
   try {
     await ensureBootstrapped();
+    await ensureGameFeatures().catch(() => {});
     const user = await getCurrentUser();
     if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
@@ -59,6 +61,7 @@ export async function GET() {
 export async function POST(request: Request) {
   try {
     await ensureBootstrapped();
+    await ensureGameFeatures().catch(() => {});
     const user = await getCurrentUser();
     if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 

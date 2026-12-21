@@ -155,56 +155,73 @@ export async function ensureFreeAgentProfiles(): Promise<void> {
 }
 
 export async function ensureClubKits(): Promise<void> {
+  const [kitCount, selectionCount, clubCount] = await Promise.all([
+    db.clubKit.count({ where: { season: '2026/27' } }),
+    db.clubKitSelection.count({ where: { season: '2026/27' } }),
+    db.club.count(),
+  ]);
+  if (clubCount === 0) return;
+  if (kitCount >= clubCount * 3 && selectionCount >= clubCount) return;
+
   const clubs = await db.club.findMany({
     select: { id: true, name: true, primaryColor: true, secondaryColor: true, accentColor: true },
     orderBy: { id: 'asc' },
   });
+
+  const existingKits = await db.clubKit.findMany({
+    where: { season: '2026/27' },
+    select: { clubId: true, type: true },
+  });
+  const existingKitKeys = new Set(existingKits.map((k) => `${k.clubId}:${k.type}`));
+
+  const existingSelections = await db.clubKitSelection.findMany({
+    where: { season: '2026/27' },
+    select: { clubId: true },
+  });
+  const existingSelectionClubIds = new Set(existingSelections.map((s) => s.clubId));
+
+  const kitRows: any[] = [];
+  const selectionRows: any[] = [];
+
   for (const club of clubs) {
-    const existing = await db.clubKit.count({ where: { clubId: club.id, season: '2026/27' } });
-    if (existing >= 3) {
-      await db.clubKitSelection.upsert({
-        where: { clubId_season: { clubId: club.id, season: '2026/27' } },
-        update: {},
-        create: { clubId: club.id, season: '2026/27', activeType: 'HOME' },
-      });
-      continue;
-    }
     for (const type of ['HOME', 'AWAY', 'THIRD'] as const) {
+      const key = `${club.id}:${type}`;
+      if (existingKitKeys.has(key)) continue;
       const design = makeKitDesign(`${club.id}-${type}`, type, club);
-      await db.clubKit.upsert({
-        where: { clubId_season_type: { clubId: club.id, season: '2026/27', type } },
-        update: {
-          name: design.name, style: design.style, pattern: design.pattern, collar: design.collar, sleeveTrim: design.sleeveTrim,
-          primaryColor: design.primaryColor, secondaryColor: design.secondaryColor, accentColor: design.accentColor,
-          shortsColor: design.shortsColor, socksColor: design.socksColor, numberColor: design.numberColor, badgePosition: design.badgePosition,
-        },
-        create: {
-          id: newId(),
-          clubId: club.id,
-          season: '2026/27',
-          type,
-          name: design.name,
-          style: design.style,
-          pattern: design.pattern,
-          collar: design.collar,
-          sleeveTrim: design.sleeveTrim,
-          primaryColor: design.primaryColor,
-          secondaryColor: design.secondaryColor,
-          accentColor: design.accentColor,
-          shortsColor: design.shortsColor,
-          socksColor: design.socksColor,
-          numberColor: design.numberColor,
-          badgePosition: design.badgePosition,
-        },
+      kitRows.push({
+        id: newId(),
+        clubId: club.id,
+        season: '2026/27',
+        type,
+        name: design.name,
+        style: design.style,
+        pattern: design.pattern,
+        collar: design.collar,
+        sleeveTrim: design.sleeveTrim,
+        primaryColor: design.primaryColor,
+        secondaryColor: design.secondaryColor,
+        accentColor: design.accentColor,
+        shortsColor: design.shortsColor,
+        socksColor: design.socksColor,
+        numberColor: design.numberColor,
+        badgePosition: design.badgePosition,
       });
     }
-    await db.clubKitSelection.upsert({
-      where: { clubId_season: { clubId: club.id, season: '2026/27' } },
-      update: {},
-      create: { clubId: club.id, season: '2026/27', activeType: 'HOME' },
-    });
+    if (!existingSelectionClubIds.has(club.id)) {
+      selectionRows.push({ id: newId(), clubId: club.id, season: '2026/27', activeType: 'HOME' });
+    }
   }
-  logger.info('bootstrap: ensured club kits', { clubs: clubs.length });
+
+  for (let i = 0; i < kitRows.length; i += 200) {
+    await db.clubKit.createMany({ data: kitRows.slice(i, i + 200) });
+  }
+  for (let i = 0; i < selectionRows.length; i += 200) {
+    await db.clubKitSelection.createMany({ data: selectionRows.slice(i, i + 200) });
+  }
+
+  if (kitRows.length > 0 || selectionRows.length > 0) {
+    logger.info('bootstrap: ensured club kits', { clubs: clubs.length, createdKits: kitRows.length, createdSelections: selectionRows.length });
+  }
 }
 
 export async function ensureLeagueSeasons(): Promise<void> {
@@ -212,6 +229,22 @@ export async function ensureLeagueSeasons(): Promise<void> {
     select: { id: true, name: true, clubs: { select: { id: true, sortOrder: true }, orderBy: { sortOrder: 'asc' } } },
     orderBy: { sortOrder: 'asc' },
   });
+  if (servers.length === 0) return;
+
+  // Fast path: if every server has a current season, all standings, and fixtures, skip.
+  const seasonCount = await db.leagueSeason.count({ where: { isCurrent: true } });
+  const standingCount = await db.leagueStanding.count();
+  const matchCount = await db.leagueMatch.count();
+  const totalClubs = servers.reduce((n, s) => n + s.clubs.length, 0);
+  const expectedMatches = servers.reduce((n, s) => {
+    const c = s.clubs.length;
+    // single round-robin n*(n-1)/2, double round-robin n*(n-1); we use double
+    return n + (c > 1 ? c * (c - 1) : 0);
+  }, 0);
+  if (seasonCount >= servers.length && standingCount >= totalClubs && matchCount >= expectedMatches) {
+    return;
+  }
+
   for (const server of servers) {
     let season = await db.leagueSeason.findFirst({ where: { serverId: server.id, isCurrent: true } });
     if (!season) {
@@ -225,19 +258,24 @@ export async function ensureLeagueSeasons(): Promise<void> {
         },
       });
     }
-    // Ensure standings for all clubs
-    for (const club of server.clubs) {
-      await db.leagueStanding.upsert({
-        where: { seasonId_clubId: { seasonId: season.id, clubId: club.id } },
-        update: {},
-        create: {
+
+    const existingStandings = await db.leagueStanding.findMany({
+      where: { seasonId: season.id },
+      select: { clubId: true },
+    });
+    const existingClubIds = new Set(existingStandings.map((r) => r.clubId));
+    const missing = server.clubs.filter((c) => !existingClubIds.has(c.id));
+    if (missing.length > 0) {
+      await db.leagueStanding.createMany({
+        data: missing.map((club) => ({
           id: newId(),
-          seasonId: season.id,
+          seasonId: season!.id,
           clubId: club.id,
           played: 0, won: 0, drawn: 0, lost: 0, goalsFor: 0, goalsAgainst: 0, goalDifference: 0, points: 0,
-        },
+        })),
       });
     }
+
     await ensureLeagueFixtures(season.id);
   }
   logger.info('bootstrap: ensured league seasons', { servers: servers.length });
@@ -260,7 +298,7 @@ export async function ensureYouthCamp(): Promise<void> {
     });
   }
   const existing = await db.youthCampPlayer.count({ where: { seasonId: season.id } });
-  if (existing >= 70) return;
+  if (existing > 0) return; // already seeded; do not duplicate
 
   const rng = mulberry32(hashSeed(`youth-camp-${season.id}-v1`));
   const positions = ['GK','GK','GK','GK','LB','LB','RB','RB','CB','CB','CB','CB','CB','CB','CDM','CDM','CDM','CDM','CM','CM','CM','CM','CM','CM','CAM','CAM','CAM','CAM','LW','LW','LW','LW','RW','RW','RW','RW','ST','ST','ST','ST','ST','ST','ST','ST','ST','ST','ST','ST','CB','CM','CAM','LW','RW','ST','GK','LB','RB','CDM','CM','CAM','LW','RW','ST','CB','CDM','CM','ST','RW','LW'];
@@ -305,14 +343,28 @@ export async function ensureYouthCamp(): Promise<void> {
 export async function ensureYouthCampBudgetsForAllClubs(): Promise<void> {
   const season = await db.youthCampSeason.findFirst({ where: { status: { in: ['UPCOMING', 'OPEN'] } }, orderBy: { createdAt: 'desc' } });
   if (!season) return;
+  const [clubCount, budgetCount] = await Promise.all([
+    db.club.count(),
+    db.youthCampBudget.count({ where: { seasonId: season.id } }),
+  ]);
+  if (clubCount === 0 || budgetCount >= clubCount) return;
+
   const clubs = await db.club.findMany({ select: { id: true } });
-  for (const club of clubs) {
-    await db.youthCampBudget.upsert({
-      where: { seasonId_clubId: { seasonId: season.id, clubId: club.id } },
-      update: {},
-      create: { id: newId(), seasonId: season.id, clubId: club.id, points: season.biddingPointsDefault },
-    });
+  const existing = await db.youthCampBudget.findMany({ where: { seasonId: season.id }, select: { clubId: true } });
+  const existingIds = new Set(existing.map((b) => b.clubId));
+  const missing = clubs.filter((c) => !existingIds.has(c.id));
+  if (missing.length === 0) return;
+
+  const rows = missing.map((club) => ({
+    id: newId(),
+    seasonId: season.id,
+    clubId: club.id,
+    points: season.biddingPointsDefault,
+  }));
+  for (let i = 0; i < rows.length; i += 200) {
+    await db.youthCampBudget.createMany({ data: rows.slice(i, i + 200) });
   }
+  logger.info('bootstrap: ensured youth camp budgets', { created: rows.length, seasonId: season.id });
 }
 
 export async function ensureGameFeatures(): Promise<void> {

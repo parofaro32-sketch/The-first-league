@@ -110,19 +110,38 @@ async function doBootstrap(): Promise<void> {
   logger.info("bootstrap: start", { databaseUrl: getDatabaseUrl(), vercel: !!process.env.VERCEL });
 
   await ensureSqliteSchema();
-  await ensureClubBudgets();
 
   const existing = await db.server.count();
   if (existing >= 30) {
     // Ensure no missing clubs/players in case of partial previous seed.
-    const clubCount = await db.club.count();
-    const playerCount = await db.player.count();
-    logger.info("bootstrap: existing data found", { servers: existing, clubs: clubCount, players: playerCount });
+    const [clubCount, playerCount, freeAgentCount] = await Promise.all([
+      db.club.count(),
+      db.player.count(),
+      db.freeAgent.count(),
+    ]);
+    logger.info("bootstrap: existing data found", { servers: existing, clubs: clubCount, players: playerCount, freeAgents: freeAgentCount });
+
     if (clubCount >= 300 && playerCount >= 7500) {
-      // Still ensure additive features exist (free agents, budgets).
-      await ensureFreeAgents();
-      await ensureClubBudgets();
-      await ensureGameFeatures();
+      // Core data is healthy. Ensure additive features/budgets, but never block
+      // app startup on non-critical feature seeding (kits/league/youth camp can
+      // also be ensured lazily by their APIs).
+      try {
+        await ensureClubBudgets();
+      } catch (err) {
+        logger.warn("bootstrap: ensureClubBudgets failed (non-fatal)", err);
+      }
+      if (freeAgentCount < 1500) {
+        try {
+          await ensureFreeAgents();
+        } catch (err) {
+          logger.warn("bootstrap: ensureFreeAgents failed (non-fatal)", err);
+        }
+      }
+      try {
+        await ensureGameFeatures();
+      } catch (err) {
+        logger.warn("bootstrap: ensureGameFeatures failed (non-fatal)", err);
+      }
       return;
     }
     // If partially seeded, fall through to repair missing pieces only.
@@ -273,9 +292,9 @@ async function doBootstrap(): Promise<void> {
     }
   }
 
-  await ensureFreeAgents();
-  await ensureClubBudgets();
-  await ensureGameFeatures();
+  try { await ensureFreeAgents(); } catch (err) { logger.warn("bootstrap: ensureFreeAgents failed (non-fatal)", err); }
+  try { await ensureClubBudgets(); } catch (err) { logger.warn("bootstrap: ensureClubBudgets failed (non-fatal)", err); }
+  try { await ensureGameFeatures(); } catch (err) { logger.warn("bootstrap: ensureGameFeatures failed (non-fatal)", err); }
   logger.info("bootstrap: complete");
 }
 

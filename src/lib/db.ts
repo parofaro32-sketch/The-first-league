@@ -15,6 +15,14 @@ function normalizePostgresUrl(url: string): string {
     if (!u.searchParams.has("pool_timeout")) {
       u.searchParams.set("pool_timeout", "15");
     }
+    // On Vercel serverless, limit connections per function instance to avoid exhausting Neon/Postgres.
+    if (process.env.VERCEL && !u.searchParams.has("connection_limit")) {
+      u.searchParams.set("connection_limit", "1");
+    }
+    // Neon pooler URLs work best with pgbouncer=true for Prisma.
+    if (u.hostname.includes("-pooler") && !u.searchParams.has("pgbouncer")) {
+      u.searchParams.set("pgbouncer", "true");
+    }
     return u.toString();
   } catch {
     return url;

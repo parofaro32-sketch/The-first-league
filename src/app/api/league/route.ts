@@ -3,11 +3,12 @@ import { db } from "@/lib/db";
 import { ensureBootstrapped } from "@/lib/bootstrap";
 import { getCurrentUser } from "@/lib/session";
 import { logger } from "@/lib/logger";
-import { ensurePlayerProfiles, ensureFreeAgentProfiles } from "@/lib/game-bootstrap";
+import { ensurePlayerProfiles, ensureFreeAgentProfiles, ensureGameFeatures } from "@/lib/game-bootstrap";
 
 export async function GET() {
   try {
     await ensureBootstrapped();
+    await ensureGameFeatures().catch(() => {});
     await Promise.all([ensurePlayerProfiles().catch(() => {}), ensureFreeAgentProfiles().catch(() => {})]);
     const user = await getCurrentUser();
     if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });

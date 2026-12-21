@@ -69,31 +69,43 @@ export default function BootPage() {
     }
 
     async function boot() {
-      const minDelay = new Promise((r) => setTimeout(r, 2200));
+      const minDelay = new Promise((r) => setTimeout(r, 600));
       try {
         setState((s) => (s.done ? s : { ...s, progress: 18, message: "Connecting to league servers..." }));
 
         const bootstrapPromise = (async () => {
-          const controller = new AbortController();
-          const timeout = setTimeout(() => controller.abort(), 25000);
-          try {
-            const res = await fetch("/api/bootstrap", { cache: "no-store", signal: controller.signal });
-            const data = await res.json().catch(() => ({}));
-            if (!res.ok) {
-              const base = data.error || "Failed to initialize game data.";
-              const detail = typeof data.detail === "string" && data.detail ? ` (${data.detail})` : "";
-              throw new Error(base + detail);
+          let lastError: Error | null = null;
+          for (let attempt = 0; attempt < 2; attempt++) {
+            const controller = new AbortController();
+            const timeout = setTimeout(() => controller.abort(), 50000);
+            try {
+              if (attempt > 0 && !cancelled) {
+                setState((s) => (s.done ? s : { ...s, progress: Math.max(s.progress, 24), message: "Waking the database, retrying..." }));
+              }
+              const res = await fetch("/api/bootstrap", { cache: "no-store", signal: controller.signal });
+              const data = await res.json().catch(() => ({}));
+              if (!res.ok) {
+                const base = data.error || "Failed to initialize game data.";
+                const detail = typeof data.detail === "string" && data.detail ? ` (${data.detail})` : "";
+                throw new Error(base + detail);
+              }
+              if (!cancelled) setState((s) => (s.done ? s : { ...s, progress: Math.max(s.progress, 62), message: "Loading clubs, squads and markets..." }));
+              return data;
+            } catch (err) {
+              if (err instanceof DOMException && err.name === "AbortError") {
+                lastError = new Error("Game initialization is taking too long. The database may be unreachable or waking up. Check Vercel DATABASE_URL (use the pooled Neon connection string) and redeploy.");
+              } else {
+                lastError = err instanceof Error ? err : new Error("Failed to initialize game data.");
+              }
+              if (attempt < 1) {
+                await new Promise((r) => setTimeout(r, 1500));
+                continue;
+              }
+            } finally {
+              clearTimeout(timeout);
             }
-            if (!cancelled) setState((s) => (s.done ? s : { ...s, progress: Math.max(s.progress, 62), message: "Loading clubs, squads and markets..." }));
-            return data;
-          } catch (err) {
-            if (err instanceof DOMException && err.name === "AbortError") {
-              throw new Error("Game initialization is taking too long. The database may be unreachable. Check Vercel DATABASE_URL and redeploy.");
-            }
-            throw err;
-          } finally {
-            clearTimeout(timeout);
           }
+          throw lastError || new Error("Failed to initialize game data.");
         })();
 
         const mePromise = (async () => {
