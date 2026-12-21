@@ -1,4 +1,6 @@
 import { PrismaClient } from "@prisma/client";
+import fs from "fs";
+import path from "path";
 import { logger } from "./logger";
 
 function normalizePostgresUrl(url: string): string {
@@ -29,6 +31,30 @@ function normalizePostgresUrl(url: string): string {
   }
 }
 
+function ensureSeedSqlite(targetPath: string): void {
+  try {
+    if (fs.existsSync(targetPath)) return;
+    const candidates = [
+      path.join(process.cwd(), "prisma", "seed.db"),
+      path.join(process.cwd(), "data", "seed.db"),
+      path.join(process.cwd(), "seed.db"),
+    ];
+    const seedPath = candidates.find((p) => fs.existsSync(p));
+    if (!seedPath) {
+      logger.warn("db.ensureSeedSqlite: no seed DB found, bootstrap will seed from scratch", { targetPath, candidates });
+      return;
+    }
+    fs.mkdirSync(path.dirname(targetPath), { recursive: true });
+    fs.copyFileSync(seedPath, targetPath);
+    logger.info("db.ensureSeedSqlite: copied pre-seeded SQLite DB to runtime path", { seedPath, targetPath });
+  } catch (err) {
+    logger.warn("db.ensureSeedSqlite: failed to copy seed DB (bootstrap will seed from scratch)", {
+      targetPath,
+      error: err instanceof Error ? err.message : String(err),
+    });
+  }
+}
+
 function resolveDatabaseUrl(): string {
   const envUrl = process.env.DATABASE_URL?.trim();
 
@@ -39,7 +65,9 @@ function resolveDatabaseUrl(): string {
   const isRelativeSqlite = !!envUrl && envUrl.startsWith("file:./");
 
   if (isVercel && (isRelativeSqlite || !envUrl)) {
-    const tmpUrl = "file:/tmp/pitch-dominion.db";
+    const tmpPath = "/tmp/pitch-dominion.db";
+    ensureSeedSqlite(tmpPath);
+    const tmpUrl = `file:${tmpPath}`;
     if (envUrl !== tmpUrl) {
       logger.warn("db.resolveDatabaseUrl: using Vercel /tmp SQLite fallback", {
         hadEnvUrl: !!envUrl,
