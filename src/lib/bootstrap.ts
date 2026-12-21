@@ -122,26 +122,17 @@ async function doBootstrap(): Promise<void> {
     logger.info("bootstrap: existing data found", { servers: existing, clubs: clubCount, players: playerCount, freeAgents: freeAgentCount });
 
     if (clubCount >= 300 && playerCount >= 7500) {
-      // Core data is healthy. Ensure additive features/budgets, but never block
-      // app startup on non-critical feature seeding (kits/league/youth camp can
-      // also be ensured lazily by their APIs).
+      // Core data is healthy. Return fast; do additive work in background.
       try {
         await ensureClubBudgets();
       } catch (err) {
         logger.warn("bootstrap: ensureClubBudgets failed (non-fatal)", err);
       }
       if (freeAgentCount < 1500) {
-        try {
-          await ensureFreeAgents();
-        } catch (err) {
-          logger.warn("bootstrap: ensureFreeAgents failed (non-fatal)", err);
-        }
+        void ensureFreeAgents().catch((err) => logger.warn("bootstrap: ensureFreeAgents failed (non-fatal)", err));
       }
-      try {
-        await ensureGameFeatures();
-      } catch (err) {
-        logger.warn("bootstrap: ensureGameFeatures failed (non-fatal)", err);
-      }
+      // Game features (kits/league/youth camp) are ensured by their own APIs too.
+      void ensureGameFeatures().catch((err) => logger.warn("bootstrap: ensureGameFeatures failed (non-fatal)", err));
       return;
     }
     // If partially seeded, fall through to repair missing pieces only.

@@ -45,7 +45,14 @@ export default function BootPage() {
     async function fetchMeWithRetry(): Promise<any> {
       for (let attempt = 0; attempt < 4; attempt++) {
         try {
-          const res = await fetch("/api/auth/me", { cache: "no-store" });
+          const ac = new AbortController();
+          const t = setTimeout(() => ac.abort(), 12000);
+          let res: Response;
+          try {
+            res = await fetch("/api/auth/me", { cache: "no-store", signal: ac.signal });
+          } finally {
+            clearTimeout(t);
+          }
           const data = await res.json().catch(() => ({}));
           if (res.ok) return data;
           if (res.status >= 500 && attempt < 3) {

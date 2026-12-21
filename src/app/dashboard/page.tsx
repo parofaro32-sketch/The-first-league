@@ -91,7 +91,14 @@ export default function DashboardPage() {
     };
 
     try {
-      const res = await fetch("/api/dashboard", { cache: "no-store" });
+      const ac = new AbortController();
+      const fetchTimeout = setTimeout(() => ac.abort(), 25000);
+      let res: Response;
+      try {
+        res = await fetch("/api/dashboard", { cache: "no-store", signal: ac.signal });
+      } finally {
+        clearTimeout(fetchTimeout);
+      }
       const json = await res.json().catch(() => ({} as any));
 
       if (!res.ok) {
@@ -248,7 +255,19 @@ export default function DashboardPage() {
   const managerName = user.managerName || user.username || "Manager";
 
   return (
-    <AppShell active="dashboard">
+    <AppShell
+      active="dashboard"
+      initialManagerName={data?.user?.managerName || undefined}
+      initialClub={data?.club ? {
+        name: data.club.name,
+        abbreviation: data.club.abbreviation,
+        primaryColor: data.club.primaryColor,
+        secondaryColor: data.club.secondaryColor,
+        accentColor: data.club.accentColor,
+        badgeShape: data.club.badgeShape,
+        serverName: data.club.serverName,
+      } : undefined}
+    >
       {/* Hero */}
       <section className="relative overflow-hidden border-b border-white/8">
         <div className="absolute inset-0" style={{ background: `radial-gradient(ellipse 900px 400px at 15% 0%, ${club.primaryColor}33, transparent 60%), radial-gradient(ellipse 700px 400px at 85% 100%, ${club.secondaryColor}18, transparent 65%), linear-gradient(180deg, #0f151c 0%, #090c10 100%)` }} />

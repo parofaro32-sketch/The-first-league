@@ -24,14 +24,18 @@ type NavState = {
 export function AppShell({
   active,
   children,
+  initialManagerName,
+  initialClub,
 }: {
   active: NavKey;
   children: React.ReactNode;
+  initialManagerName?: string;
+  initialClub?: NavState["club"];
 }) {
   const router = useRouter();
   const [state, setState] = useState<NavState>({
-    managerName: "Manager",
-    club: null,
+    managerName: initialManagerName || "Manager",
+    club: initialClub || null,
     unreadNotifications: 0,
     unreadChat: 0,
   });
@@ -40,13 +44,17 @@ export function AppShell({
     let mounted = true;
     const load = async () => {
       try {
-        const [meRes, notifRes, chatRes] = await Promise.all([
-          fetch("/api/auth/me", { cache: "no-store" }).catch(() => null),
+        // Defer non-critical badge/polling requests so the main page data loads first.
+        const [notifRes, chatRes] = await Promise.all([
           fetch("/api/notifications?limit=1", { cache: "no-store" }).catch(() => null),
           fetch("/api/chat?limit=1", { cache: "no-store" }).catch(() => null),
         ]);
+        let me: any = null;
+        if (!initialManagerName && !initialClub) {
+          const meRes = await fetch("/api/auth/me", { cache: "no-store" }).catch(() => null);
+          me = meRes && meRes.ok ? await meRes.json().catch(() => null) : null;
+        }
         if (!mounted) return;
-        const me = meRes && meRes.ok ? await meRes.json().catch(() => null) : null;
         const notif = notifRes && notifRes.ok ? await notifRes.json().catch(() => null) : null;
         const chat = chatRes && chatRes.ok ? await chatRes.json().catch(() => null) : null;
         setState((prev) => ({
@@ -69,10 +77,10 @@ export function AppShell({
         // ignore
       }
     };
-    void load();
-    const t = setInterval(load, 20000);
-    return () => { mounted = false; clearInterval(t); };
-  }, []);
+    const start = setTimeout(() => { void load(); }, 1500);
+    const t = setInterval(load, 30000);
+    return () => { mounted = false; clearTimeout(start); clearInterval(t); };
+  }, [initialManagerName, initialClub]);
 
   const items: Array<{ key: NavKey; label: string; href: string; badge?: number }> = [
     { key: "menu", label: "Main Menu", href: "/menu" },

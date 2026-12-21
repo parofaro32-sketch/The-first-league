@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { getCurrentUser, displayName } from "@/lib/session";
-import { createDefaultLineup, ensureBootstrapped } from "@/lib/bootstrap";
+import { createDefaultLineup, ensureSchemaReady } from "@/lib/bootstrap";
 import { logger } from "@/lib/logger";
 import { processDueScoutingJobs } from "@/lib/free-agents";
 import { ensurePlayerProfiles, ensureFreeAgentProfiles } from "@/lib/game-bootstrap";
@@ -9,7 +9,7 @@ import { parsePlaystyles, playstyleDisplayName } from "@/lib/playstyles";
 
 export async function GET() {
   try {
-    await ensureBootstrapped();
+    await ensureSchemaReady();
     // Non-blocking: due scouting completion should not delay dashboard load.
     void processDueScoutingJobs().catch(() => {});
     // Non-blocking: profile backfill is additive/idempotent and must not slow page loads.
