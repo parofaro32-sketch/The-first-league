@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { AppShell } from "@/components/AppShell";
 import { parseMoneyInput, formatMoney } from "@/lib/money";
@@ -53,6 +53,7 @@ export default function FreeAgentsPage() {
   const [myClub, setMyClub] = useState<{ id: string; name: string; budget: number } | null>(null);
   const [serverName, setServerName] = useState("");
   const [notice, setNotice] = useState<{ type: "ok" | "err"; text: string } | null>(null);
+  const autoOpenDoneRef = useRef(false);
   const [busy, setBusy] = useState<string | null>(null);
 
   // filters
@@ -165,11 +166,14 @@ export default function FreeAgentsPage() {
     setBusy("scout:" + agent.id);
     setNotice(null);
     try {
+      const ac = new AbortController();
+      const t = setTimeout(() => ac.abort(), 30000);
       const res = await fetch("/api/free-agents/scout", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ freeAgentId: agent.id }),
-      });
+        signal: ac.signal,
+      }).finally(() => clearTimeout(t));
       const json = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(json.error || "Failed to request scouting.");
       if (json.alreadyScouted) {
@@ -180,7 +184,8 @@ export default function FreeAgentsPage() {
         setNotice({ type: "ok", text: `Scouting request sent for ${agent.name}. Report arrives in about 1-2 hours.` });
       }
     } catch (e: any) {
-      setNotice({ type: "err", text: e.message || "Failed to request scouting." });
+      const msg = e?.name === "AbortError" ? "Scouting request timed out. Please try again." : (e.message || "Failed to request scouting.");
+      setNotice({ type: "err", text: msg });
     } finally { setBusy(null); }
   }
 
@@ -193,6 +198,8 @@ export default function FreeAgentsPage() {
     setBusy("sign");
     setNotice(null);
     try {
+      const ac = new AbortController();
+      const t = setTimeout(() => ac.abort(), 45000);
       const res = await fetch("/api/free-agents/sign", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -204,7 +211,8 @@ export default function FreeAgentsPage() {
           contractLength: Number(contractLength),
           squadRole,
         }),
-      });
+        signal: ac.signal,
+      }).finally(() => clearTimeout(t));
       const json = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(json.error || "Failed to submit contract offer.");
       if (json.accepted) {
@@ -238,7 +246,8 @@ export default function FreeAgentsPage() {
         setNotice({ type: "err", text: `${target.name} rejected the offer. ${json.evaluation?.summary || (json.evaluation?.reasons || []).join(" ")}` });
       }
     } catch (e: any) {
-      setNotice({ type: "err", text: e.message || "Failed to submit contract offer." });
+      const msg = e?.name === "AbortError" ? "Contract offer timed out. Please try again." : (e.message || "Failed to submit contract offer.");
+      setNotice({ type: "err", text: msg });
     } finally { setBusy(null); }
   }
 
@@ -402,6 +411,11 @@ export default function FreeAgentsPage() {
             <p className="mt-4 text-[12px] leading-6 text-[#8d99a6]">
               The player will evaluate wage, signing bonus, role, minutes, contract length and club fit. The signing bonus is only deducted if the player accepts.
             </p>
+            {notice && (
+              <div className={`mt-4 rounded-lg border px-4 py-3 text-sm ${notice.type === "ok" ? "border-[#7ee6c3]/25 bg-[#7ee6c3]/[0.06] text-[#d7f5ea]" : "border-[#ff6f6a]/25 bg-[#ff6f6a]/[0.06] text-[#ffbfba]"}`}>
+                {notice.text}
+              </div>
+            )}
             <div className="mt-6 flex flex-wrap gap-3">
               <button className="btn-primary px-5 py-3 text-[13px]" disabled={busy === "sign"} onClick={submitSign}>{busy === "sign" ? "Submitting..." : "Submit offer"}</button>
               <button className="btn-secondary px-5 py-3 text-[13px]" disabled={busy === "sign"} onClick={() => setTarget(null)}>Cancel</button>

@@ -134,3 +134,83 @@ export async function reconcileFreeAgentBackups(): Promise<{ restored: number }>
     return { restored: 0 };
   }
 }
+
+const LINEUP_BACKUP_KEY = "pd_lineup_backup_v1";
+
+export type LineupBackupPayload = {
+  clubId: string;
+  formation: string;
+  starters: Array<{ slotIndex: number; playerId: string; customX: number | null; customY: number | null }>;
+  bench: Array<{ slotIndex: number; playerId: string }>;
+  savedAt: number;
+  v: 1;
+};
+
+export function readLineupBackup(): LineupBackupPayload | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = localStorage.getItem(LINEUP_BACKUP_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (!parsed || parsed.v !== 1 || typeof parsed.clubId !== "string") return null;
+    if (!Array.isArray(parsed.starters) || !Array.isArray(parsed.bench) || typeof parsed.formation !== "string") return null;
+    return parsed as LineupBackupPayload;
+  } catch {
+    return null;
+  }
+}
+
+export function writeLineupBackup(payload: LineupBackupPayload): void {
+  if (typeof window === "undefined") return;
+  try {
+    localStorage.setItem(LINEUP_BACKUP_KEY, JSON.stringify(payload));
+  } catch {}
+}
+
+function lineupSig(formation: string, starters: Array<any>, bench: Array<any>) {
+  const s = [...starters].sort((a,b)=>Number(a.slotIndex)-Number(b.slotIndex)).map(x=>`${x.slotIndex}:${x.playerId}:${x.customX ?? ""}:${x.customY ?? ""}`).join("|");
+  const b = [...bench].sort((a,b)=>Number(a.slotIndex)-Number(b.slotIndex)).map(x=>`${x.slotIndex}:${x.playerId}`).join("|");
+  return `${formation}::${s}::${b}`;
+}
+
+export async function reconcileLineupBackup(expectedClubId?: string | null): Promise<{ restored: boolean }> {
+  if (typeof window === "undefined") return { restored: false };
+  const backup = readLineupBackup();
+  if (!backup) return { restored: false };
+  if (expectedClubId && backup.clubId !== expectedClubId) return { restored: false };
+
+  try {
+    const res = await fetch("/api/lineup", { cache: "no-store" });
+    const json = await res.json().catch(() => null);
+    if (!res.ok || !json?.club?.id || !Array.isArray(json?.players)) return { restored: false };
+    if (backup.clubId !== json.club.id) return { restored: false };
+
+    const allIds = new Set((json.players as any[]).map((p: any) => p.id));
+    const starterOk = backup.starters.length === 11 && backup.starters.every((s) => allIds.has(s.playerId));
+    const benchIds = backup.bench.map((b) => b.playerId).filter((id) => allIds.has(id));
+    const all = new Set([...backup.starters.map((s) => s.playerId), ...benchIds]);
+    const samePlayerSet = starterOk && all.size === allIds.size && [...allIds].every((id) => all.has(id));
+    if (!samePlayerSet) return { restored: false };
+
+    const serverSlots = Array.isArray(json?.lineup?.slots) ? json.lineup.slots : [];
+    const serverStarters = serverSlots.filter((s: any) => s.slotType === "STARTER").map((s: any) => ({ slotIndex: s.slotIndex, playerId: s.playerId, customX: s.customX ?? null, customY: s.customY ?? null }));
+    const serverBench = serverSlots.filter((s: any) => s.slotType === "BENCH").map((s: any) => ({ slotIndex: s.slotIndex, playerId: s.playerId }));
+
+    const serverSig = lineupSig(json?.lineup?.formation || "4-3-3", serverStarters, serverBench);
+    const backupSig = lineupSig(backup.formation, backup.starters, backup.bench);
+    if (serverSig === backupSig) return { restored: false };
+
+    const rr = await fetch("/api/lineup", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        formation: backup.formation,
+        starters: backup.starters.map((s) => ({ slotIndex: s.slotIndex, playerId: s.playerId, customX: s.customX ?? null, customY: s.customY ?? null })),
+        bench: backup.bench.map((b, idx) => ({ slotIndex: idx, playerId: b.playerId })),
+      }),
+    });
+    return { restored: rr.ok };
+  } catch {
+    return { restored: false };
+  }
+}

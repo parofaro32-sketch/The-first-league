@@ -127,11 +127,13 @@ export default function TransfersPage() {
       if (posRef.current) params.set("position", posRef.current);
       if (sortRef.current) params.set("sort", sortRef.current);
 
+      const ac = new AbortController();
+      const t = setTimeout(() => ac.abort(), 20000);
       const [marketRes, offersRes, histRes] = await Promise.all([
-        fetch(`/api/transfer-market?${params.toString()}`, { cache: "no-store" }),
-        fetch("/api/transfer-market/offers", { cache: "no-store" }),
-        fetch("/api/transfer-market/history?scope=server", { cache: "no-store" }),
-      ]);
+        fetch(`/api/transfer-market?${params.toString()}`, { cache: "no-store", signal: ac.signal }),
+        fetch("/api/transfer-market/offers", { cache: "no-store", signal: ac.signal }),
+        fetch("/api/transfer-market/history?scope=server", { cache: "no-store", signal: ac.signal }),
+      ]).finally(() => clearTimeout(t));
 
       const marketJson = await marketRes.json().catch(() => ({} as any));
 
@@ -287,7 +289,17 @@ export default function TransfersPage() {
   const outgoing = useMemo(() => offers.filter((o) => o.isBuyer), [offers]);
 
   async function post(url: string, body: any) {
-    const res = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    const ac = new AbortController();
+    const t = setTimeout(() => ac.abort(), 45000);
+    let res: Response;
+    try {
+      res = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal: ac.signal });
+    } catch (e: any) {
+      if (e?.name === "AbortError") throw new Error("Request timed out. Please try again.");
+      throw e;
+    } finally {
+      clearTimeout(t);
+    }
     const json = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(json.error || "Request failed.");
     return json;
@@ -749,6 +761,7 @@ export default function TransfersPage() {
               </div>
               <p className="mt-2 text-[12px] text-[#7f8c98]">Money is only deducted if the transfer completes.</p>
             </div>
+            {notice && <div className={`mt-4 border px-4 py-3 text-sm rounded-lg ${notice.type === "ok" ? "border-[#7ee6c3]/25 bg-[#7ee6c3]/[0.06] text-[#d7f5ea]" : "border-[#ff6a5f]/30 bg-[#ff6a5f]/8 text-[#ffb0aa]"}`}>{notice.text}</div>}
             <div className="mt-6 flex flex-wrap gap-3">
               <button className="btn-primary px-5 py-3 text-[13px]" disabled={busy === "offer"} onClick={submitOffer}>{busy === "offer" ? "Sending..." : "Submit offer"}</button>
               <button className="btn-secondary px-5 py-3 text-[13px]" disabled={busy === "offer"} onClick={() => setOfferTarget(null)}>Cancel</button>
@@ -852,6 +865,7 @@ export default function TransfersPage() {
             <p className="mt-4 text-[12px] leading-6 text-[#7f8c98]">
               The player will evaluate this offer based on wage, playing time, role, contract length and club attractiveness. If accepted, the transfer completes immediately and the fee is paid.
             </p>
+            {notice && <div className={`mt-4 border px-4 py-3 text-sm rounded-lg ${notice.type === "ok" ? "border-[#7ee6c3]/25 bg-[#7ee6c3]/[0.06] text-[#d7f5ea]" : "border-[#ff6a5f]/30 bg-[#ff6a5f]/8 text-[#ffb0aa]"}`}>{notice.text}</div>}
             <div className="mt-6 flex flex-wrap gap-3">
               <button className="btn-primary px-5 py-3 text-[13px]" disabled={busy === "contract"} onClick={submitContract}>{busy === "contract" ? "Submitting..." : "Submit contract offer"}</button>
               <button className="btn-secondary px-5 py-3 text-[13px]" disabled={busy === "contract"} onClick={() => setContractTarget(null)}>Cancel</button>

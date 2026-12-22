@@ -660,10 +660,14 @@ select.input option { background: #121920; color: #f2f5f7; }
   backdrop-filter: blur(6px);
   -webkit-backdrop-filter: blur(6px);
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: center;
   padding: 20px;
+  overflow-y: auto;
   z-index: 80;
+}
+.modal-backdrop > * {
+  margin: auto 0;
 }
 .modal {
   width: 100%;

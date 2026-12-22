@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, useCallback, useEffect, useState } from "react";
+import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { AppShell } from "@/components/AppShell";
 
@@ -63,11 +63,16 @@ function ScoutingContent() {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [selected, setSelected] = useState<string | null>(focusId);
+  const selectedRef = useRef<string | null>(focusId);
 
-  const load = useCallback(async () => {
-    setError(null);
+  useEffect(() => { selectedRef.current = selected; }, [selected]);
+
+  const load = useCallback(async (silent = false) => {
+    if (!silent) setError(null);
     try {
-      const res = await fetch("/api/free-agents/scouting", { cache: "no-store" });
+      const ac = new AbortController();
+      const t = setTimeout(() => ac.abort(), 20000);
+      const res = await fetch("/api/free-agents/scouting", { cache: "no-store", signal: ac.signal }).finally(() => clearTimeout(t));
       const json = await res.json().catch(() => ({}));
       if (!res.ok) {
         if (json.error === "NO_CLUB") { router.push("/servers"); return; }
@@ -75,24 +80,29 @@ function ScoutingContent() {
       }
       const list = (json.jobs || []) as ScoutingJob[];
       setJobs(list);
-      if (focusId && list.some((j) => j.id === focusId)) setSelected(focusId);
-      else if (!selected && list.length > 0) {
+      const current = selectedRef.current;
+      if (focusId && list.some((j) => j.id === focusId)) {
+        setSelected((prev) => prev ?? focusId);
+      } else if (!current && list.length > 0) {
+        const completed = list.find((j) => j.status === "COMPLETED");
+        setSelected(completed?.id || list[0].id);
+      } else if (current && !list.some((j) => j.id === current) && list.length > 0) {
         const completed = list.find((j) => j.status === "COMPLETED");
         setSelected(completed?.id || list[0].id);
       }
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Failed to load scouting reports.");
+    } catch (e: any) {
+      if (!silent) setError(e?.name === "AbortError" ? "Scouting reports took too long to load. Please retry." : (e instanceof Error ? e.message : "Failed to load scouting reports."));
     } finally {
       setLoading(false);
     }
-  }, [router, focusId, selected]);
+  }, [router, focusId]);
 
   useEffect(() => { void load(); }, [load]);
 
   // Auto-refresh while there are pending jobs
   useEffect(() => {
     if (!jobs.some((j) => j.status === "PENDING")) return;
-    const t = setInterval(() => { void load(); }, 20000);
+    const t = setInterval(() => { void load(true); }, 20000);
     return () => clearInterval(t);
   }, [jobs, load]);
 
@@ -252,7 +262,11 @@ function ScoutingContent() {
                         </div>
                       </div>
                       <div className="mt-5 flex flex-wrap gap-3">
-                        <button className="btn-primary px-5 py-3 text-[13px]" onClick={() => router.push("/dashboard/free-agents")}>Make contract offer</button>
+                        {selectedJob.freeAgent.status === "AVAILABLE" ? (
+                          <button className="btn-primary px-5 py-3 text-[13px]" onClick={() => router.push(`/dashboard/free-agents?sign=${selectedJob.freeAgent.id}`)}>Make contract offer</button>
+                        ) : (
+                          <button className="btn-secondary px-5 py-3 text-[13px]" disabled>Player no longer available</button>
+                        )}
                         <button className="btn-secondary px-5 py-3 text-[13px]" onClick={() => router.push(`/dashboard/free-agents?focus=${selectedJob.freeAgent.id}`)}>Open in free agents</button>
                       </div>
                       <p className="mt-4 text-[11px] text-[#7f8c98]">Report delivered {fmtDate(selectedJob.completedAt)}. Hidden attributes are shown only in this scouted report.</p>

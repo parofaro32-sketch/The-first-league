@@ -35,6 +35,52 @@ type SlotData = {
   customY: number | null;
 };
 
+const LINEUP_BACKUP_KEY = "pd_lineup_backup_v1";
+
+type LineupBackup = {
+  clubId: string;
+  formation: string;
+  starters: Array<{ slotIndex: number; playerId: string; customX: number | null; customY: number | null }>;
+  bench: Array<{ slotIndex: number; playerId: string }>;
+  savedAt: number;
+  v: 1;
+};
+
+function loadLineupBackup(clubId: string): LineupBackup | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = localStorage.getItem(LINEUP_BACKUP_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (!parsed || parsed.v !== 1 || parsed.clubId !== clubId) return null;
+    if (!Array.isArray(parsed.starters) || !Array.isArray(parsed.bench) || typeof parsed.formation !== "string") return null;
+    return parsed as LineupBackup;
+  } catch {
+    return null;
+  }
+}
+
+function saveLineupBackup(clubId: string, formation: string, starters: StarterAssignment[], bench: BenchAssignment[]) {
+  if (typeof window === "undefined") return;
+  try {
+    const payload: LineupBackup = {
+      clubId,
+      formation,
+      starters: starters.map((s) => ({ slotIndex: s.slotIndex, playerId: s.playerId, customX: s.customX ?? null, customY: s.customY ?? null })),
+      bench: bench.map((b, idx) => ({ slotIndex: idx, playerId: b.playerId })),
+      savedAt: Date.now(),
+      v: 1,
+    };
+    localStorage.setItem(LINEUP_BACKUP_KEY, JSON.stringify(payload));
+  } catch {}
+}
+
+function lineupSignature(formation: string, starters: Array<{slotIndex:number;playerId:string;customX?:number|null;customY?:number|null}>, bench: Array<{slotIndex:number;playerId:string}>) {
+  const s = [...starters].sort((a,b)=>a.slotIndex-b.slotIndex).map(x=>`${x.slotIndex}:${x.playerId}:${x.customX ?? ""}:${x.customY ?? ""}`).join("|");
+  const b = [...bench].sort((a,b)=>a.slotIndex-b.slotIndex).map(x=>`${x.slotIndex}:${x.playerId}`).join("|");
+  return `${formation}::${s}::${b}`;
+}
+
 type LineupPayload = {
   user: { id: string; username: string | null; managerName?: string | null };
   club: {
@@ -98,7 +144,9 @@ export default function LineupEditorPage() {
   const load = useCallback(async (attempt = 0): Promise<void> => {
     if (attempt === 0) setError(null);
     try {
-      const res = await fetch("/api/lineup", { cache: "no-store" });
+      const ac = new AbortController();
+      const t = setTimeout(() => ac.abort(), 20000);
+      const res = await fetch("/api/lineup", { cache: "no-store", signal: ac.signal }).finally(() => clearTimeout(t));
       const json = await res.json().catch(() => ({}));
       if (!res.ok) {
         if (res.status === 401) {
@@ -147,10 +195,9 @@ export default function LineupEditorPage() {
   }, [router]);
 
   function hydrateFromPayload(data: LineupPayload) {
-    const formation = getFormation(data.lineup?.formation || DEFAULT_FORMATION_ID);
-    setFormationId(formation.id);
+    const serverFormation = getFormation(data.lineup?.formation || DEFAULT_FORMATION_ID);
     const slots = data.lineup?.slots ?? [];
-    const starterSlots: StarterAssignment[] = formation.slots.map((fs) => {
+    const starterSlots: StarterAssignment[] = serverFormation.slots.map((fs) => {
       const found = slots.find((s) => s.slotType === "STARTER" && s.slotIndex === fs.slotIndex);
       return {
         slotIndex: fs.slotIndex,
@@ -179,8 +226,8 @@ export default function LineupEditorPage() {
       .filter((id) => benchPlayers.includes(id));
     const benchLimit = Math.max(0, allIds.length - 11);
     const remainingBench = benchPlayers.filter((id) => !savedBench.includes(id));
-    const finalBench = [...savedBench, ...remainingBench].slice(0, benchLimit);
-    const benchSlots: BenchAssignment[] = finalBench.map((playerId, idx) => ({ slotIndex: idx, playerId }));
+    const serverBenchIds = [...savedBench, ...remainingBench].slice(0, benchLimit);
+    const benchSlots: BenchAssignment[] = serverBenchIds.map((playerId, idx) => ({ slotIndex: idx, playerId }));
 
     // If somehow short, fill from anyone not used.
     const used = new Set([...starterSlots.map((s) => s.playerId), ...benchSlots.map((b) => b.playerId)]);
@@ -195,10 +242,84 @@ export default function LineupEditorPage() {
       used.add(id);
     }
 
-    setStarters(starterSlots);
-    setBench(benchSlots);
+    let finalFormation = serverFormation.id;
+    let finalStarters = starterSlots;
+    let finalBench = benchSlots;
+    let restoredFromBackup = false;
+
+    // No-DB fallback: restore last saved lineup from local backup when server state
+    // is missing/reset (common on ephemeral /tmp DB) or differs from user's last save.
+    try {
+      const backup = loadLineupBackup(data.club.id);
+      if (backup) {
+        const validIds = new Set(allIds);
+        const backupStarterOk = Array.isArray(backup.starters) && backup.starters.length === 11 && backup.starters.every((x) => validIds.has(x.playerId));
+        const backupBenchIds = Array.isArray(backup.bench) ? backup.bench.map((b) => b.playerId).filter((id) => validIds.has(id)) : [];
+        const backupAll = new Set([...backup.starters.map((x: any) => x.playerId), ...backupBenchIds]);
+        const samePlayerSet = backupStarterOk && backupAll.size === allIds.length && allIds.every((id) => backupAll.has(id));
+        if (samePlayerSet) {
+          const backupFormation = getFormation(backup.formation || DEFAULT_FORMATION_ID);
+          const backupStarters: StarterAssignment[] = backupFormation.slots.map((fs) => {
+            const found = backup.starters.find((x: any) => Number(x.slotIndex) === fs.slotIndex);
+            return {
+              slotIndex: fs.slotIndex,
+              playerId: found?.playerId ?? starterSlots.find((s) => s.slotIndex === fs.slotIndex)?.playerId ?? "",
+              customX: typeof found?.customX === "number" ? found.customX : null,
+              customY: typeof found?.customY === "number" ? found.customY : null,
+            };
+          });
+          const usedBackup = new Set(backupStarters.map((x) => x.playerId));
+          const benchOrdered = [
+            ...backupBenchIds.filter((id) => !usedBackup.has(id)),
+            ...allIds.filter((id) => !usedBackup.has(id) && !backupBenchIds.includes(id)),
+          ].slice(0, benchLimit);
+          const backupBench: BenchAssignment[] = benchOrdered.map((playerId, idx) => ({ slotIndex: idx, playerId }));
+
+          const serverSig = lineupSignature(serverFormation.id, starterSlots, benchSlots);
+          const backupSig = lineupSignature(backupFormation.id, backupStarters, backupBench);
+          if (serverSig !== backupSig) {
+            finalFormation = backupFormation.id;
+            finalStarters = backupStarters;
+            finalBench = backupBench;
+            restoredFromBackup = true;
+          }
+        }
+      }
+    } catch {
+      // ignore backup restore errors
+    }
+
+    setFormationId(finalFormation);
+    setStarters(finalStarters);
+    setBench(finalBench);
     setSelection(null);
     setDirty(false);
+
+    // If we restored from local backup (ephemeral DB reset case), push it back to server silently.
+    if (restoredFromBackup) {
+      setNotice({ type: "success", text: "Recovered your last saved lineup from local backup (no-DB protection)." });
+      void (async () => {
+        try {
+          const ac = new AbortController();
+          const t = setTimeout(() => ac.abort(), 15000);
+          const res = await fetch("/api/lineup", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              formation: finalFormation,
+              starters: finalStarters.map((s) => ({ slotIndex: s.slotIndex, playerId: s.playerId, customX: s.customX, customY: s.customY })),
+              bench: finalBench.map((b, idx) => ({ slotIndex: idx, playerId: b.playerId })),
+            }),
+            signal: ac.signal,
+          }).finally(() => clearTimeout(t));
+          if (res.ok) {
+            // keep local backup as-is
+          }
+        } catch {
+          // silent
+        }
+      })();
+    }
   }
 
   useEffect(() => {
@@ -212,6 +333,19 @@ export default function LineupEditorPage() {
   }, [payload]);
 
   const formation = useMemo(() => getFormation(formationId), [formationId]);
+
+  // No-DB resilience: persist any lineup change locally (draft + last-known-good)
+  // so ephemeral /tmp DB resets or reloads do not lose the manager's setup.
+  useEffect(() => {
+    if (loading) return;
+    if (!payload?.club?.id) return;
+    if (!starters || starters.length !== 11) return;
+    const allIds = new Set((payload.players || []).map((p) => p.id));
+    if (starters.some((s) => !s.playerId || !allIds.has(s.playerId))) return;
+    try {
+      saveLineupBackup(payload.club.id, formationId, starters, bench);
+    } catch {}
+  }, [loading, payload?.club?.id, payload?.players, formationId, starters, bench]);
 
   function handleFormationChange(newFormationId: string) {
     const next = getFormation(newFormationId);
@@ -480,9 +614,15 @@ export default function LineupEditorPage() {
       return;
     }
 
+    // No-DB resilience: persist intended lineup locally before/around server save.
+    try { if (payload?.club?.id) saveLineupBackup(payload.club.id, formationId, starters, bench); } catch {}
+
     setSaving(true);
+    const ac = new AbortController();
+    const timeout = setTimeout(() => ac.abort(), 30000);
     try {
       const res = await fetch("/api/lineup", {
+        signal: ac.signal,
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -498,11 +638,12 @@ export default function LineupEditorPage() {
       });
       const json = await res.json().catch(() => ({}));
       if (!res.ok) {
-        setNotice({ type: "error", text: json.error || "Failed to save lineup." });
+        setNotice({ type: "error", text: (json.error || "Failed to save lineup to server.") + " Your changes were saved locally on this device." });
         return;
       }
       setDirty(false);
       setNotice({ type: "success", text: "Lineup saved successfully." });
+      try { if (payload?.club?.id) saveLineupBackup(payload.club.id, formationId, starters, bench); } catch {}
       // Refresh to reflect persisted state
       setPayload((prev) => prev ? {
         ...prev,
@@ -529,9 +670,13 @@ export default function LineupEditorPage() {
           ],
         },
       } : prev);
-    } catch {
-      setNotice({ type: "error", text: "Network error while saving lineup." });
+    } catch (e: any) {
+      const msg = e?.name === "AbortError"
+        ? "Saving took too long. Your changes were saved locally on this device and will be restored automatically."
+        : "Network/server error while saving lineup. Your changes were saved locally on this device and will be restored automatically.";
+      setNotice({ type: "error", text: msg });
     } finally {
+      clearTimeout(timeout);
       setSaving(false);
     }
   }

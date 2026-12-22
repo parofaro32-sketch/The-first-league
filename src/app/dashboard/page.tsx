@@ -158,13 +158,16 @@ export default function DashboardPage() {
       setLoadState("ready");
       hasLoadedRef.current = true;
 
-      // No-DB fallback: re-apply lost free-agent signings after ephemeral /tmp reset.
+      // No-DB fallback: re-apply lost free-agent signings / lineup after ephemeral /tmp reset.
       if (attempt === 0) {
         void (async () => {
           try {
-            const { reconcileFreeAgentBackups } = await import("@/lib/client-recovery");
-            const r = await reconcileFreeAgentBackups();
-            if (r.restored > 0 && mountedRef.current) {
+            const { reconcileFreeAgentBackups, reconcileLineupBackup } = await import("@/lib/client-recovery");
+            const [fa, lu] = await Promise.all([
+              reconcileFreeAgentBackups().catch(() => ({ restored: 0 })),
+              reconcileLineupBackup((json as DashboardData)?.club?.id).catch(() => ({ restored: false })),
+            ]);
+            if ((fa.restored > 0 || lu.restored) && mountedRef.current) {
               const ac2 = new AbortController();
               const t2 = setTimeout(() => ac2.abort(), 15000);
               try {
