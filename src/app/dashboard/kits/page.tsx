@@ -231,30 +231,32 @@ export default function KitsPage() {
   return (
     <AppShell active="kits">
       <div className="mx-auto max-w-[1680px] px-5 py-6 md:px-8">
-        <div className="flex flex-col gap-5 border-b border-white/8 pb-6 lg:flex-row lg:items-end lg:justify-between">
-          <div>
-            <p className="font-display text-[11px] tracking-[0.28em] text-[#f5c86a] uppercase">Club identity</p>
-            <h1 className="font-display mt-2 text-5xl font-700 uppercase tracking-[0.01em] text-[#f3f6f8]">Kit Selector</h1>
-            <p className="mt-3 max-w-2xl text-sm leading-7 text-[#98a6b3]">
-              Choose your club&apos;s active season kit. Each kit is a real 3D interactive preview — drag to rotate, inspect front/back, then select.
-            </p>
-          </div>
-          {club && (
-            <div className="flex items-center gap-3 panel rounded-xl px-4 py-3">
-              <ClubBadge abbreviation={club.abbreviation} primaryColor={club.primaryColor} secondaryColor={club.secondaryColor} accentColor={club.accentColor} shape={club.badgeShape} size="md" />
-              <div>
-                <p className="font-display text-lg font-700 uppercase text-[#f3f6f8]">{club.name}</p>
-                <p className="text-[12px] text-[#98a6b3]">Season 2026/27 · Active: {kitLabel(activeType)}</p>
-              </div>
+        <div className="page-hero">
+          <div className="page-hero-inner">
+            <div>
+              <p className="page-kicker">Club Identity</p>
+              <h1 className="page-title mt-4 text-4xl sm:text-5xl md:text-6xl">Kit Selector</h1>
+              <p className="page-sub mt-4 max-w-2xl">
+                Choose your club&apos;s active season kit. Each kit is a real 3D interactive preview — drag to rotate, inspect front/back, then select.
+              </p>
             </div>
-          )}
+            {club && (
+              <div className="flex items-center gap-4 panel rounded-2xl px-5 py-4">
+                <ClubBadge abbreviation={club.abbreviation} primaryColor={club.primaryColor} secondaryColor={club.secondaryColor} accentColor={club.accentColor} shape={club.badgeShape} size="md" />
+                <div>
+                  <p className="font-display text-xl font-700 uppercase text-[#f3f6f8]">{club.name}</p>
+                  <p className="text-[12px] text-[#98a6b3] mt-1">Season 2026/27 · Active: <span className="text-[#f5c86a]">{kitLabel(activeType)}</span></p>
+                </div>
+              </div>
+            )}
+          </div>
         </div>
 
         {notice && <div className="mt-5 rounded-lg border border-[#f5c86a]/20 bg-[#f5c86a]/[0.05] px-4 py-3 text-sm text-[#f5e3a8]">{notice}</div>}
         {error && <div className="mt-5 rounded-lg border border-[#ff6f6a]/25 bg-[#ff6f6a]/[0.06] px-4 py-3 text-sm text-[#ffbfba]">{error}</div>}
 
         {loading ? (
-          <div className="mt-8 text-[#98a6b3]">Loading kits...</div>
+          <div className="mt-10 panel rounded-2xl p-10 text-center"><div className="spinner mx-auto" /><p className="font-display mt-5 text-[12px] tracking-[0.24em] text-[#8d99a6] uppercase">Loading kits</p></div>
         ) : (
           <div className="mt-6 grid gap-6 xl:grid-cols-3">
             {kits.map((kit) => (

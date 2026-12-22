@@ -417,21 +417,23 @@ export default function TransfersPage() {
 
   if (loading && !myClub) {
     return (
-      <main className="min-h-screen bg-[#090c10] flex items-center justify-center">
+      <main className="min-h-screen flex items-center justify-center">
         <div className="text-center">
-          <div className="mx-auto mb-4 h-10 w-10 rounded-full border-2 border-white/10 border-t-[#f5c86a] animate-spin" />
-          <p className="text-[#98a6b3]">Loading transfer market...</p>
+          <div className="spinner mx-auto" />
+          <p className="font-display mt-5 text-[12px] tracking-[0.24em] text-[#8d99a6] uppercase">Loading transfer market</p>
+          <p className="mt-2 text-sm text-[#7f8c98]">Fetching listings and offers...</p>
         </div>
       </main>
     );
   }
   if (!myClub) {
     return (
-      <main className="min-h-screen bg-[#090c10] flex items-center justify-center px-5">
-        <div className="panel max-w-lg rounded-xl p-8 text-center">
-          <p className="font-display text-3xl font-700 uppercase text-[#f3f6f8]">Transfer market unavailable</p>
-          <p className="mt-3 text-sm text-[#ffbfba]">{error || "Loading club data..."}</p>
-          <div className="mt-5 flex justify-center gap-3">
+      <main className="min-h-screen flex items-center justify-center px-5">
+        <div className="panel max-w-lg rounded-2xl p-8 text-center">
+          <p className="page-kicker justify-center">Transfer Market</p>
+          <p className="font-display mt-4 text-3xl font-700 uppercase text-[#f3f6f8]">Transfer market unavailable</p>
+          <p className="mt-3 text-sm leading-7 text-[#ffbfba]">{error || "Loading club data..."}</p>
+          <div className="mt-6 flex justify-center gap-3 flex-wrap">
             <button className="btn-primary px-5 py-3 text-[13px]" onClick={() => { setError(null); setLoading(true); void load({ retry: 0 }); }}>Retry</button>
             {errorKind === "no_session" ? (
               <button className="btn-secondary px-5 py-3 text-[13px]" onClick={() => router.push("/login?next=/dashboard/transfers")}>Sign in</button>
@@ -449,20 +451,29 @@ export default function TransfersPage() {
   return (
     <AppShell active="transfers">
       <div className="mx-auto max-w-[1680px] px-5 py-6 md:px-8">
-        <div className="flex flex-col gap-5 border-b border-white/10 pb-6 lg:flex-row lg:items-end lg:justify-between">
-          <div>
-            <p className="font-display text-[11px] tracking-[0.28em] text-[#f5c86a] uppercase">Multiplayer Market</p>
-            <h1 className="font-display mt-2 text-5xl font-800 uppercase tracking-[0.02em] text-[#f3f6f8]">Transfer hub</h1>
-            <p className="mt-3 max-w-2xl text-sm leading-7 text-[#98a6b3]">
-              Buy and sell players with other managers in {serverName}. Offers, contracts and payments are handled server-side.
-            </p>
-          </div>
-          <div className="panel flex flex-wrap gap-5 px-5 py-4">
-            <div><p className="font-display text-[10px] tracking-[0.2em] text-[#8d99a6] uppercase">Budget</p><p className="font-display text-2xl font-800 text-[#f5c86a]">{money(myClub.budget)}</p></div>
-            <div className="h-10 w-px bg-white/10" />
-            <div><p className="font-display text-[10px] tracking-[0.2em] text-[#8d99a6] uppercase">Listings</p><p className="font-display text-2xl font-800 text-[#f3f6f8]">{listings.length}</p></div>
-            <div className="h-10 w-px bg-white/10" />
-            <div><p className="font-display text-[10px] tracking-[0.2em] text-[#8d99a6] uppercase">Incoming offers</p><p className="font-display text-2xl font-800 text-[#f3f6f8]">{incoming.filter(o => o.status === "PENDING_SELLER").length}</p></div>
+        <div className="page-hero">
+          <div className="page-hero-inner">
+            <div>
+              <p className="page-kicker">Multiplayer Market</p>
+              <h1 className="page-title mt-4 text-4xl sm:text-5xl md:text-6xl">Transfer Hub</h1>
+              <p className="page-sub mt-4 max-w-2xl">
+                Buy and sell players with other managers in {serverName}. Offers, contracts and payments are handled server-side and atomically.
+              </p>
+            </div>
+            <div className="grid grid-cols-3 gap-3 min-w-0">
+              <div className="stat-block">
+                <p className="stat-label">Budget</p>
+                <p className="stat-value stat-value-gold mt-2 text-2xl sm:text-[2rem]">{money(myClub.budget)}</p>
+              </div>
+              <div className="stat-block">
+                <p className="stat-label">Listings</p>
+                <p className="stat-value mt-2">{listings.length}</p>
+              </div>
+              <div className="stat-block">
+                <p className="stat-label">Incoming</p>
+                <p className="stat-value mt-2">{incoming.filter(o => o.status === "PENDING_SELLER").length}</p>
+              </div>
+            </div>
           </div>
         </div>
 
@@ -516,37 +527,40 @@ export default function TransfersPage() {
               <div className="panel mt-5 p-8 text-center text-[#98a6b3]">No players are listed on the transfer market in this server yet.</div>
             ) : (
               <div className="mt-5 grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-                {listings.map((l) => (
-                  <div key={l.id} className="panel p-5">
-                    <div className="flex items-start justify-between gap-4">
-                      <div className="flex items-center gap-3">
-                        <div className="flex h-12 w-12 items-center justify-center border border-white/10 bg-white/[0.04] font-display text-lg font-800 text-[#f5c86a]">{l.player.ovr}</div>
-                        <div>
-                          <p className="font-display text-lg font-800 uppercase tracking-[0.02em] text-[#f3f6f8]">{l.player.name}</p>
-                          <p className="text-[12px] text-[#98a6b3]">{l.player.mainPosition} · {l.player.secondaryPosition} · Age {l.player.age} · {l.player.nationality}</p>
-                          {l.player.playstyles && l.player.playstyles.length > 0 && (
-                            <div className="mt-2 flex flex-wrap gap-1.5">
-                              {l.player.playstyles.slice(0, 3).map((ps) => (
-                                <span key={ps} className="rounded border border-[#f5c86a]/20 bg-[#f5c86a]/[0.06] px-2 py-0.5 text-[9px] font-700 tracking-[0.08em] text-[#e9d58f] uppercase">{ps}</span>
-                              ))}
-                            </div>
-                          )}
+                {listings.map((l) => {
+                  const ovrClass = l.player.ovr >= 82 ? "ovr-elite" : l.player.ovr >= 76 ? "ovr-great" : l.player.ovr >= 70 ? "ovr-good" : "ovr-mid";
+                  return (
+                  <div key={l.id} className="player-card relative overflow-hidden">
+                    <div className="absolute top-0 left-0 right-0 h-[3px]" style={{ background: "linear-gradient(90deg, #f5c86a, rgba(245,200,106,0.15))" }} />
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="flex items-center gap-3 min-w-0">
+                        <div className={`ovr-badge ${ovrClass}`} style={{ width: 52, height: 52 }}>{l.player.ovr}</div>
+                        <div className="min-w-0">
+                          <p className="font-display text-xl font-700 uppercase tracking-[0.01em] text-[#f3f6f8] truncate">{l.player.name}</p>
+                          <p className="mt-1 text-[12px] text-[#95a3af]">{l.player.nationality} · Age {l.player.age}</p>
                         </div>
                       </div>
-                      {l.isMine && <span className="border border-[#f5c86a]/25 bg-[#f5c86a]/10 px-2 py-1 text-[10px] font-700 tracking-[0.1em] text-[#f5c86a] uppercase">Your listing</span>}
+                      {l.isMine ? <span className="chip chip-gold">Your listing</span> : <span className="chip chip-muted">For sale</span>}
                     </div>
-                    <div className="mt-4 flex items-center gap-3 text-sm text-[#cddad3]">
+                    <div className="mt-4 flex flex-wrap gap-2">
+                      <span className="pos-pill">{l.player.mainPosition}</span>
+                      <span className="pos-pill">{l.player.secondaryPosition}</span>
+                    </div>
+                    {l.player.playstyles && l.player.playstyles.length > 0 && (
+                      <div className="mt-3 flex flex-wrap gap-1.5">
+                        {l.player.playstyles.slice(0, 3).map((ps) => (
+                          <span key={ps} className="rounded border border-[#f5c86a]/20 bg-[#f5c86a]/[0.06] px-2 py-0.5 text-[9px] font-700 tracking-[0.06em] text-[#e9d58f] uppercase">{ps}</span>
+                        ))}
+                      </div>
+                    )}
+                    <div className="mt-4 flex items-center gap-3 border-t border-white/8 pt-4 text-sm text-[#cddad3]">
                       <ClubBadge abbreviation={l.sellerClub.abbreviation} primaryColor={l.sellerClub.primaryColor} secondaryColor={l.sellerClub.secondaryColor} accentColor={l.sellerClub.accentColor} shape={l.sellerClub.badgeShape} size="sm" />
-                      <span>{l.sellerClub.name}</span>
+                      <div className="min-w-0">
+                        <p className="truncate text-[#eef3f7] font-medium">{l.sellerClub.name}</p>
+                        <p className="text-[11px] text-[#7f8c98] uppercase tracking-[0.08em]">{l.activeOfferCount} active offer{l.activeOfferCount === 1 ? "" : "s"}</p>
+                      </div>
                     </div>
-                    <div className="mt-4 flex flex-wrap gap-2 text-[11px]">
-                      <span className="border border-white/10 bg-white/[0.03] px-2 py-1 text-[#cfdad4]">Age {l.player.age}</span>
-                      <span className="border border-white/10 bg-white/[0.03] px-2 py-1 text-[#cfdad4]">{l.player.nationality}</span>
-                      <span className="border border-white/10 bg-white/[0.03] px-2 py-1 text-[#cfdad4]">OVR {l.player.ovr}</span>
-                      <span className="border border-white/10 bg-white/[0.03] px-2 py-1 text-[#cfdad4]">{l.player.mainPosition} / {l.player.secondaryPosition}</span>
-                    </div>
-                    <div className="mt-4 flex items-center justify-between gap-3">
-                      <p className="text-[11px] tracking-[0.08em] text-[#7f8c98] uppercase">{l.activeOfferCount} active offer{l.activeOfferCount === 1 ? "" : "s"}</p>
+                    <div className="mt-4 flex items-center justify-end gap-2">
                       {l.isMine ? (
                         <button className="btn-secondary px-4 py-2 text-[12px]" disabled={busy === "unlist" + l.id} onClick={() => unlist(l.id)}>
                           {busy === "unlist" + l.id ? "Removing..." : "Remove listing"}
@@ -558,7 +572,7 @@ export default function TransfersPage() {
                       )}
                     </div>
                   </div>
-                ))}
+                );})}
               </div>
             )}
           </section>
@@ -686,7 +700,7 @@ export default function TransfersPage() {
       {/* Make offer modal */}
       {offerTarget && (
         <div className="modal-backdrop" onClick={() => !busy && setOfferTarget(null)}>
-          <div className="panel w-full max-w-lg p-6 md:p-7" onClick={(e) => e.stopPropagation()}>
+          <div className="modal max-w-lg" onClick={(e) => e.stopPropagation()}>
             <p className="font-display text-[11px] tracking-[0.26em] text-[#f5c86a] uppercase">Make transfer offer</p>
             <h2 className="font-display mt-3 text-4xl font-800 uppercase text-[#f3f6f8]">{offerTarget.player.name}</h2>
             <p className="mt-2 text-sm text-[#98a6b3]">{offerTarget.player.mainPosition} · {offerTarget.player.ovr} OVR · {offerTarget.sellerClub.name}</p>
@@ -711,7 +725,7 @@ export default function TransfersPage() {
       {/* List player modal */}
       {listModalOpen && (
         <div className="modal-backdrop" onClick={() => !busy && setListModalOpen(false)}>
-          <div className="panel w-full max-w-3xl p-6 md:p-7" onClick={(e) => e.stopPropagation()}>
+          <div className="modal max-w-3xl" onClick={(e) => e.stopPropagation()}>
             <p className="font-display text-[11px] tracking-[0.26em] text-[#f5c86a] uppercase">List player for transfer</p>
             <h2 className="font-display mt-3 text-4xl font-800 uppercase text-[#f3f6f8]">Your squad</h2>
             <p className="mt-2 text-sm text-[#98a6b3]">Choose a player from your club to list on the transfer market. You can remove the listing later if there is no active deal.</p>
@@ -763,7 +777,7 @@ export default function TransfersPage() {
       {/* Contract modal */}
       {contractTarget && (
         <div className="modal-backdrop" onClick={() => !busy && setContractTarget(null)}>
-          <div className="panel w-full max-w-2xl p-6 md:p-7" onClick={(e) => e.stopPropagation()}>
+          <div className="modal max-w-2xl" onClick={(e) => e.stopPropagation()}>
             <p className="font-display text-[11px] tracking-[0.26em] text-[#f5c86a] uppercase">Player contract offer</p>
             <h2 className="font-display mt-3 text-4xl font-800 uppercase text-[#f3f6f8]">{contractTarget.player.name}</h2>
             <p className="mt-2 text-sm text-[#98a6b3]">

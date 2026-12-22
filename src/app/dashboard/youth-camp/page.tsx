@@ -177,7 +177,7 @@ export default function YouthCampPage() {
         </div>
 
         {loading ? (
-          <div className="mt-8 text-[#98a6b3]">Loading youth camp...</div>
+          <div className="mt-10 panel rounded-2xl p-10 text-center"><div className="spinner mx-auto" /><p className="font-display mt-5 text-[12px] tracking-[0.24em] text-[#8d99a6] uppercase">Loading youth camp</p></div>
         ) : (
           <div className="mt-6 grid gap-4 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
             {filtered.map((p) => (

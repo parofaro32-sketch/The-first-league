@@ -103,18 +103,20 @@ function ScoutingContent() {
   return (
     <AppShell active="scouting">
       <div className="mx-auto max-w-[1680px] px-5 py-6 md:px-8">
-        <div className="flex flex-col gap-5 border-b border-white/8 pb-6 lg:flex-row lg:items-end lg:justify-between">
-          <div>
-            <p className="font-display text-[11px] tracking-[0.28em] text-[#f5c86a] uppercase">Recruitment Intelligence</p>
-            <h1 className="font-display mt-2 text-5xl font-700 uppercase tracking-[0.01em] text-[#f3f6f8]">Scouting reports</h1>
-            <p className="mt-3 max-w-2xl text-sm leading-7 text-[#98a6b3]">
-              Scouting requests are processed in the background. Reports usually arrive within 1-2 hours and reveal hidden attributes for your eyes only.
-            </p>
-          </div>
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-            <div className="metric-card"><p className="metric-label">Pending</p><p className="metric-value text-[#f5c86a]">{pending.length}</p></div>
-            <div className="metric-card"><p className="metric-label">Completed</p><p className="metric-value">{completed.length}</p></div>
-            <div className="metric-card col-span-2 sm:col-span-1"><p className="metric-label">Total</p><p className="metric-value">{jobs.length}</p></div>
+        <div className="page-hero">
+          <div className="page-hero-inner">
+            <div>
+              <p className="page-kicker">Recruitment Intelligence</p>
+              <h1 className="page-title mt-4 text-4xl sm:text-5xl md:text-6xl">Scouting Reports</h1>
+              <p className="page-sub mt-4 max-w-2xl">
+                Scouting requests are processed in the background. Reports usually arrive within 1-2 hours and reveal hidden attributes for your eyes only.
+              </p>
+            </div>
+            <div className="grid grid-cols-3 gap-3">
+              <div className="stat-block"><p className="stat-label">Pending</p><p className="stat-value stat-value-gold mt-2">{pending.length}</p></div>
+              <div className="stat-block"><p className="stat-label">Completed</p><p className="stat-value mt-2">{completed.length}</p></div>
+              <div className="stat-block"><p className="stat-label">Total</p><p className="stat-value mt-2">{jobs.length}</p></div>
+            </div>
           </div>
         </div>
 
@@ -122,7 +124,7 @@ function ScoutingContent() {
         {error && <div className="mt-5 rounded-lg border border-[#ff6f6a]/25 bg-[#ff6f6a]/[0.06] px-4 py-3 text-sm text-[#ffbfba]">{error}</div>}
 
         {loading ? (
-          <div className="mt-8 text-[#98a6b3]">Loading scouting reports...</div>
+          <div className="mt-10 panel rounded-2xl p-10 text-center"><div className="spinner mx-auto" /><p className="font-display mt-5 text-[12px] tracking-[0.24em] text-[#8d99a6] uppercase">Loading scouting reports</p></div>
         ) : jobs.length === 0 ? (
           <div className="mt-8 panel rounded-xl p-10 text-center">
             <p className="font-display text-2xl font-700 uppercase text-[#f3f6f8]">No scouting reports yet</p>

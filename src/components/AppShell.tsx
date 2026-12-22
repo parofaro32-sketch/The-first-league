@@ -82,18 +82,17 @@ export function AppShell({
     return () => { mounted = false; clearTimeout(start); clearInterval(t); };
   }, [initialManagerName, initialClub]);
 
-  const items: Array<{ key: NavKey; label: string; href: string; badge?: number }> = [
-    { key: "menu", label: "Main Menu", href: "/menu" },
+  const items: Array<{ key: NavKey; label: string; href: string; badge?: number; group?: string }> = [
+    { key: "menu", label: "HQ", href: "/menu" },
     { key: "dashboard", label: "Club", href: "/dashboard" },
     { key: "tactics", label: "Tactics", href: "/dashboard/lineup" },
-    { key: "squad", label: "Squad", href: "/dashboard" },
     { key: "transfers", label: "Transfers", href: "/dashboard/transfers" },
     { key: "free-agents", label: "Free Agents", href: "/dashboard/free-agents" },
     { key: "scouting", label: "Scouting", href: "/dashboard/scouting" },
-    { key: "chat", label: "Chat", href: "/dashboard/chat", badge: state.unreadChat },
-    { key: "league", label: "League Table", href: "/dashboard/league" },
+    { key: "league", label: "League", href: "/dashboard/league" },
     { key: "kits", label: "Kits", href: "/dashboard/kits" },
     { key: "youth-camp", label: "Youth Camp", href: "/dashboard/youth-camp" },
+    { key: "chat", label: "Chat", href: "/dashboard/chat", badge: state.unreadChat },
     { key: "notifications", label: "Inbox", href: "/dashboard/notifications", badge: state.unreadNotifications },
     { key: "settings", label: "Settings", href: "/dashboard/settings" },
   ];
@@ -101,24 +100,31 @@ export function AppShell({
   return (
     <div className="app-shell">
       <header className="app-topbar">
+        <div className="h-[2px] w-full" style={{ background: state.club ? `linear-gradient(90deg, ${state.club.primaryColor}, ${state.club.accentColor}, ${state.club.secondaryColor})` : "linear-gradient(90deg, #f5c86a, #7ee6c3, #f5c86a)" }} />
         <div className="mx-auto flex max-w-[1680px] items-center justify-between gap-4 px-5 py-3 md:px-8">
           <div className="flex items-center gap-4 min-w-0">
-            <button onClick={() => router.push("/menu")} className="flex items-center gap-3 shrink-0">
+            <button onClick={() => router.push("/menu")} className="flex items-center gap-3 shrink-0 group">
               <div className="app-brand-mark">
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
                   <path d="M12 2L20 6V12C20 17 16.5 20.5 12 22C7.5 20.5 4 17 4 12V6L12 2Z" stroke="currentColor" strokeWidth="1.5" />
-                  <path d="M9 12.2L11 14.2L15.2 9.8" stroke="currentColor" strokeWidth="1.5" />
+                  <path d="M8.2 9.2L12 7L15.8 9.2L14.4 13.2H9.6L8.2 9.2Z" stroke="currentColor" strokeWidth="1.1" />
                 </svg>
               </div>
-              <div className="hidden sm:block">
+              <div className="hidden sm:block text-left">
                 <p className="font-display text-[10px] font-700 tracking-[0.28em] text-[#f5c86a] uppercase leading-none">Pitch Dominion</p>
-                <p className="mt-1 text-[11px] text-[#8d99a5] leading-none">{state.club ? `${state.club.serverName} / ${state.club.name}` : "Manager Console"}</p>
+                <p className="mt-1 text-[11px] text-[#8d99a5] leading-none truncate max-w-[260px]">{state.club ? `${state.club.serverName} / ${state.club.name}` : "Manager Console"}</p>
               </div>
             </button>
+
+            {state.club && (
+              <div className="hidden lg:flex items-center gap-2 ml-2 pl-4 border-l border-white/10">
+                <span className="chip chip-muted">{state.club.serverName}</span>
+              </div>
+            )}
           </div>
 
           <div className="flex items-center gap-3">
-            <div className="hidden md:flex items-center gap-3">
+            <div className="hidden md:flex items-center gap-3 pr-3 mr-1 border-r border-white/10">
               {state.club ? (
                 <ClubBadge
                   abbreviation={state.club.abbreviation}
@@ -131,28 +137,28 @@ export function AppShell({
               ) : null}
               <div className="text-right">
                 <p className="font-display text-sm font-700 uppercase tracking-[0.05em] text-[#f3f6f8]">{state.managerName}</p>
-                <p className="text-[10px] tracking-[0.14em] text-[#8d99a5] uppercase">Manager</p>
+                <p className="text-[10px] tracking-[0.14em] text-[#8d99a5] uppercase">{state.club ? "Manager" : "No club"}</p>
               </div>
             </div>
-            <button onClick={() => router.push("/dashboard/notifications")} className="relative flex h-10 w-10 items-center justify-center border border-white/10 bg-white/[0.03] text-[#d8e5dd] rounded-md">
+            <button onClick={() => router.push("/dashboard/notifications")} className="relative flex h-10 w-10 items-center justify-center border border-white/10 bg-white/[0.03] text-[#d8e5dd] rounded-lg hover:border-[#f5c86a]/30 hover:bg-[#f5c86a]/[0.05] transition-colors" aria-label="Notifications">
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 4a4 4 0 0 0-4 4v2.5L6.5 13v1h11v-1L16 10.5V8a4 4 0 0 0-4-4Z" stroke="currentColor" strokeWidth="1.5"/><path d="M10 17a2 2 0 0 0 4 0" stroke="currentColor" strokeWidth="1.5"/></svg>
-              {state.unreadNotifications > 0 && <span className="absolute -top-1 -right-1 min-w-[16px] rounded-full bg-[#f5c86a] px-1 text-[9px] font-800 text-[#14110a]">{state.unreadNotifications}</span>}
+              {state.unreadNotifications > 0 && <span className="absolute -top-1 -right-1 min-w-[18px] rounded-full bg-[#f5c86a] px-1 py-0.5 text-[9px] font-800 text-[#14110a] text-center leading-none">{state.unreadNotifications}</span>}
             </button>
           </div>
         </div>
         <div className="border-t border-white/6 overflow-x-auto">
-          <div className="mx-auto flex max-w-[1680px] items-center gap-1 px-4 py-2 min-w-max md:px-8">
+          <nav className="mx-auto flex max-w-[1680px] items-center gap-1 px-4 min-w-max md:px-8" aria-label="Primary">
             {items.map((item) => (
               <button
                 key={item.key + item.href}
                 onClick={() => router.push(item.href)}
-                className={`nav-pill whitespace-nowrap ${active === item.key ? "nav-pill-active" : ""}`}
+                className={`nav-pill ${active === item.key ? "nav-pill-active" : ""}`}
               >
-                {item.label}
-                {item.badge ? <span className="ml-1.5 inline-flex min-w-[16px] items-center justify-center rounded-full bg-[#f5c86a] px-1 py-0.5 text-[9px] font-800 text-[#14110a]">{item.badge}</span> : null}
+                <span>{item.label}</span>
+                {item.badge ? <span className="ml-2 inline-flex min-w-[16px] items-center justify-center rounded-full bg-[#f5c86a] px-1.5 py-0.5 text-[9px] font-800 text-[#14110a] leading-none">{item.badge}</span> : null}
               </button>
             ))}
-          </div>
+          </nav>
         </div>
       </header>
       {children}

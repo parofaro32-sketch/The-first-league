@@ -537,25 +537,34 @@ export default function LineupEditorPage() {
   }
 
   if (loading) {
-    return <main className="min-h-screen bg-[#090c10] flex items-center justify-center px-5"><p className="text-[#98a6b3]">Loading tactical board...</p></main>;
+    return (
+      <main className="min-h-screen flex items-center justify-center px-5">
+        <div className="text-center">
+          <div className="spinner mx-auto" />
+          <p className="font-display mt-5 text-[12px] tracking-[0.24em] text-[#8d99a6] uppercase">Loading tactical board</p>
+          <p className="mt-2 text-sm text-[#7f8c98]">Setting up your formation...</p>
+        </div>
+      </main>
+    );
   }
 
   if (error || !payload) {
     const needsSignIn = (error || "").toLowerCase().includes("sign in");
     const noClub = (error || "").toLowerCase().includes("no club");
     return (
-      <main className="min-h-screen bg-[#090c10] flex items-center justify-center px-5">
-        <div className="panel max-w-lg p-8 text-center">
-          <p className="font-display text-2xl font-800 uppercase text-[#f3f6f8]">Lineup unavailable</p>
-          <p className="mt-3 text-sm text-[#ffb0aa]">{error || "Something went wrong."}</p>
-          <div className="mt-5 flex justify-center gap-3">
-            <button className="btn-secondary px-4 py-2 text-[12px]" onClick={() => { setLoading(true); load(); }}>Retry</button>
+      <main className="min-h-screen flex items-center justify-center px-5">
+        <div className="panel max-w-lg w-full p-8 text-center rounded-2xl">
+          <p className="page-kicker justify-center">Tactical Board</p>
+          <p className="font-display mt-4 text-3xl font-700 uppercase text-[#f3f6f8]">Lineup unavailable</p>
+          <p className="mt-3 text-sm leading-7 text-[#ffb0aa]">{error || "Something went wrong."}</p>
+          <div className="mt-6 flex justify-center gap-3 flex-wrap">
+            <button className="btn-secondary px-4 py-2.5 text-[12px]" onClick={() => { setLoading(true); load(); }}>Retry</button>
             {needsSignIn ? (
-              <button className="btn-primary px-4 py-2 text-[12px]" onClick={() => router.push("/login?next=/dashboard/lineup")}>Sign in</button>
+              <button className="btn-primary px-4 py-2.5 text-[12px]" onClick={() => router.push("/login?next=/dashboard/lineup")}>Sign in</button>
             ) : noClub ? (
-              <button className="btn-primary px-4 py-2 text-[12px]" onClick={() => router.push("/servers")}>Choose a club</button>
+              <button className="btn-primary px-4 py-2.5 text-[12px]" onClick={() => router.push("/servers")}>Choose a club</button>
             ) : (
-              <button className="btn-primary px-4 py-2 text-[12px]" onClick={() => router.push("/dashboard")}>Dashboard</button>
+              <button className="btn-primary px-4 py-2.5 text-[12px]" onClick={() => router.push("/dashboard")}>Dashboard</button>
             )}
           </div>
         </div>
@@ -570,133 +579,112 @@ export default function LineupEditorPage() {
   const managerName = payload.user.managerName || payload.user.username || "Manager";
   const startersCount = starters.filter(s => s.playerId).length;
 
+
   return (
     <AppShell active="tactics">
       <div className="mx-auto max-w-[1760px] px-5 py-6 md:px-8">
-        {/* Tactical control bar */}
-        <div className="mb-6 flex flex-col gap-4 rounded-xl border border-white/8 bg-white/[0.02] p-4 md:p-5 lg:flex-row lg:items-center lg:justify-between">
-          <div className="flex items-center gap-4">
-            <ClubBadge
-              abbreviation={club.abbreviation}
-              primaryColor={club.primaryColor}
-              secondaryColor={club.secondaryColor}
-              accentColor={club.accentColor}
-              shape={club.badgeShape}
-              size="md"
-            />
+        <div className="page-hero">
+          <div className="page-hero-inner">
             <div>
-              <p className="font-display text-[10px] tracking-[0.22em] text-[#8d99a6] uppercase">{club.serverName} · {managerName}</p>
-              <p className="font-display text-2xl font-700 uppercase tracking-[0.02em] text-[#f3f6f8]">{club.name}</p>
-              <p className="mt-1 text-[12px] text-[#8d99a6]">Drag players on the pitch to adjust positions. Click two players to swap.</p>
+              <p className="page-kicker">Tactical Board</p>
+              <h1 className="page-title mt-4 text-4xl sm:text-5xl md:text-6xl">Matchday Setup</h1>
+              <p className="page-sub mt-4 max-w-3xl">
+                Shape your XI, set the formation, and fine-tune positions. Click two players to swap. Drag markers to adjust positioning. Save when the plan is ready.
+              </p>
             </div>
-          </div>
-          <div className="flex flex-wrap items-center gap-3">
-            <div className="flex items-center gap-3 rounded-md border border-white/10 bg-black/20 px-3 py-2.5">
-              <label className="font-display text-[10px] tracking-[0.18em] text-[#8d99a6] uppercase" htmlFor="formation-select">Formation</label>
-              <select
-                id="formation-select"
-                className="bg-transparent font-display text-base font-700 uppercase tracking-[0.04em] text-[#f3f6f8] outline-none"
-                value={formationId}
-                onChange={(e) => handleFormationChange(e.target.value)}
-              >
-                {FORMATIONS.map((f) => (
-                  <option key={f.id} value={f.id} style={{ color: "#111" }}>{f.name}</option>
-                ))}
-              </select>
+            <div className="flex flex-wrap items-center gap-3">
+              <div className="flex items-center gap-3 rounded-xl border border-white/10 bg-black/25 px-4 py-3">
+                <label className="stat-label" htmlFor="formation-select">Formation</label>
+                <select
+                  id="formation-select"
+                  className="bg-transparent font-display text-lg font-700 uppercase tracking-[0.04em] text-[#f3f6f8] outline-none cursor-pointer"
+                  value={formationId}
+                  onChange={(e) => handleFormationChange(e.target.value)}
+                >
+                  {FORMATIONS.map((f) => (
+                    <option key={f.id} value={f.id} style={{ color: "#111" }}>{f.name}</option>
+                  ))}
+                </select>
+              </div>
+              <button className="btn-secondary px-4 py-3 text-[12px]" onClick={resetPositions} type="button">Reset positions</button>
+              <button className="btn-primary px-5 py-3 text-[12px]" onClick={saveLineup} disabled={saving}>
+                {saving ? "Saving..." : dirty ? "Save lineup •" : "Save lineup"}
+              </button>
             </div>
-            <button className="btn-secondary px-4 py-2.5 text-[12px]" onClick={resetPositions} type="button">Reset positions</button>
-            <button className="btn-primary px-5 py-2.5 text-[12px]" onClick={saveLineup} disabled={saving}>
-              {saving ? "Saving..." : dirty ? "Save lineup *" : "Save lineup"}
-            </button>
           </div>
         </div>
-        <div className="mb-5 flex flex-col gap-4 xl:flex-row xl:items-end xl:justify-between">
-          <div>
-            <p className="font-display text-[11px] tracking-[0.28em] text-[#f5c86a] uppercase">Tactical Board</p>
-            <h1 className="font-display mt-2 text-4xl font-800 uppercase tracking-[0.02em] text-[#f3f6f8] sm:text-5xl">Matchday setup</h1>
-            <p className="mt-2 max-w-3xl text-sm leading-7 text-[#98a6b3]">
-              Build your starting XI, set the shape, and fine-tune positions. Click a player to select, then click another to swap. 
-              Drag markers on the pitch to adjust positioning. Save when you&apos;re ready.
-            </p>
+
+        <div className="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
+          <div className="stat-block">
+            <p className="stat-label">Formation</p>
+            <p className="stat-value stat-value-gold mt-2">{formation.name}</p>
           </div>
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 xl:w-auto">
-            <div className="panel px-4 py-3">
-              <p className="font-display text-[10px] tracking-[0.16em] text-[#8d99a6] uppercase">Formation</p>
-              <p className="font-display mt-1 text-xl font-800 text-[#f5c86a]">{formation.name}</p>
-            </div>
-            <div className="panel px-4 py-3">
-              <p className="font-display text-[10px] tracking-[0.16em] text-[#8d99a6] uppercase">Starters</p>
-              <p className="font-display mt-1 text-xl font-800 text-[#f3f6f8]">{startersCount}/11</p>
-            </div>
-            <div className="panel px-4 py-3">
-              <p className="font-display text-[10px] tracking-[0.16em] text-[#8d99a6] uppercase">Bench</p>
-              <p className="font-display mt-1 text-xl font-800 text-[#f3f6f8]">{bench.length}/{Math.max(0, (payload?.players.length ?? 0) - 11)}</p>
-            </div>
-            <div className="panel px-4 py-3">
-              <p className="font-display text-[10px] tracking-[0.16em] text-[#8d99a6] uppercase">Status</p>
-              <p className={`font-display mt-1 text-xl font-800 ${dirty ? "text-[#e7c66a]" : "text-[#f5c86a]"}`}>{dirty ? "Unsaved" : "Saved"}</p>
-            </div>
+          <div className="stat-block">
+            <p className="stat-label">Starting XI</p>
+            <p className="stat-value mt-2">{startersCount}<span className="text-[#6f7c8a] text-xl">/11</span></p>
+          </div>
+          <div className="stat-block">
+            <p className="stat-label">Bench</p>
+            <p className="stat-value mt-2">{bench.length}<span className="text-[#6f7c8a] text-xl">/{Math.max(0, (payload?.players.length ?? 0) - 11)}</span></p>
+          </div>
+          <div className="stat-block">
+            <p className="stat-label">Status</p>
+            <p className={`stat-value mt-2 ${dirty ? "text-[#f5c86a]" : "text-[#7ee6c3]"}`}>{dirty ? "Unsaved" : "Saved"}</p>
           </div>
         </div>
 
         {notice && (
-          <div className={`mb-5 border px-4 py-3 text-sm ${
-            notice.type === "error"
-              ? "border-[#ff6a5f]/30 bg-[#ff6a5f]/8 text-[#ffb0aa]"
-              : "border-[#f5c86a]/30 bg-[#f5c86a]/[0.08] text-[#f3e7c4]"
-          }`}>
+          <div className={`mb-5 notice ${notice.type === "error" ? "notice-error" : "notice-success"}`}>
             {notice.text}
           </div>
         )}
 
-        <div className="grid gap-6 2xl:grid-cols-[minmax(0,1.05fr)_460px]">
-          {/* Pitch */}
-          <section className="panel overflow-hidden">
-            <div className="flex items-center justify-between gap-4 border-b border-white/10 px-5 py-4">
-              <div>
-                <p className="font-display text-[10px] tracking-[0.22em] text-[#8d99a6] uppercase">Starting XI</p>
-                <p className="font-display mt-1 text-2xl font-800 uppercase text-[#f3f6f8]">{club.name} <span className="text-[#f5c86a]">{formation.name}</span></p>
+        <div className="grid gap-6 2xl:grid-cols-[minmax(0,1.08fr)_460px]">
+          <section className="panel rounded-2xl overflow-hidden">
+            <div className="surface-header">
+              <div className="flex items-center gap-4 min-w-0">
+                <ClubBadge
+                  abbreviation={club.abbreviation}
+                  primaryColor={club.primaryColor}
+                  secondaryColor={club.secondaryColor}
+                  accentColor={club.accentColor}
+                  shape={club.badgeShape}
+                  size="md"
+                />
+                <div className="min-w-0">
+                  <p className="stat-label">{club.serverName} · {managerName}</p>
+                  <p className="font-display mt-1 text-2xl font-700 uppercase tracking-[0.01em] text-[#f3f6f8] truncate">
+                    {club.name} <span className="text-[#f5c86a]">{formation.name}</span>
+                  </p>
+                </div>
               </div>
-              <div className="hidden items-center gap-4 text-[11px] tracking-[0.08em] text-[#8d99a6] uppercase sm:flex">
-                <span className="flex items-center gap-2"><span className="h-2 w-2 rounded-full bg-[#f5c86a]" />Pitch</span>
-                <span className="flex items-center gap-2"><span className="h-2 w-2 rounded-full bg-[#e7c66a]" />GK</span>
+              <div className="hidden sm:flex items-center gap-2">
+                <span className="chip chip-muted">Drag to move</span>
+                <span className="chip chip-muted">Click to swap</span>
               </div>
             </div>
 
             <div className="p-4 md:p-6">
-              <div className="mx-auto max-w-[920px]">
+              <div className="pitch-wrap mx-auto max-w-[920px]">
                 <div
                   ref={pitchRef}
-                  className="relative w-full overflow-hidden border border-[#cfe3d0]/20 shadow-[0_20px_60px_rgba(0,0,0,0.35)]"
-                  style={{ aspectRatio: "3 / 4.25", touchAction: "none", background: "#165f37" }}
+                  className="pitch-surface"
+                  style={{ aspectRatio: "68 / 105" }}
                 >
-                  {/* Grass stripes */}
-                  <div className="absolute inset-0" style={{ background: "repeating-linear-gradient(180deg, #1e7a46 0px, #1e7a46 72px, #196c3f 72px, #196c3f 144px)" }} />
-                  <div className="absolute inset-0 bg-[radial-gradient(ellipse_70%_35%_at_50%_0%,rgba(255,255,255,0.10),transparent_70%),radial-gradient(ellipse_70%_35%_at_50%_100%,rgba(255,255,255,0.06),transparent_70%)]" />
-                  <div className="absolute inset-0" style={{ boxShadow: "inset 0 0 120px rgba(0,0,0,0.28)" }} />
+                  <div className="pitch-line pitch-box-top" />
+                  <div className="pitch-line pitch-box-bottom" />
+                  <div className="pitch-line pitch-six-top" />
+                  <div className="pitch-line pitch-six-bottom" />
+                  <div className="pitch-half-line" />
+                  <div className="pitch-center-circle" />
+                  <div className="pitch-center-dot" />
+                  <div className="pitch-arc-top" />
+                  <div className="pitch-arc-bottom" />
+                  <div className="absolute left-[4%] top-[4%] h-7 w-7 rounded-br-full border-r-2 border-b-2 border-white/35" />
+                  <div className="absolute right-[4%] top-[4%] h-7 w-7 rounded-bl-full border-l-2 border-b-2 border-white/35" />
+                  <div className="absolute bottom-[4%] left-[4%] h-7 w-7 rounded-tr-full border-r-2 border-t-2 border-white/35" />
+                  <div className="absolute bottom-[4%] right-[4%] h-7 w-7 rounded-tl-full border-l-2 border-t-2 border-white/35" />
 
-                  {/* Markings */}
-                  <div className="absolute inset-[4%] border-2 border-white/40" />
-                  <div className="absolute left-[4%] right-[4%] top-1/2 h-[2px] -translate-y-1/2 bg-white/40" />
-                  <div className="absolute left-1/2 top-1/2 h-[19%] w-[30%] -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white/40" />
-                  <div className="absolute left-1/2 top-1/2 h-2.5 w-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-white/70" />
-                  {/* Top box */}
-                  <div className="absolute left-1/2 top-[4%] h-[15%] w-[46%] -translate-x-1/2 border-x-2 border-b-2 border-white/40 bg-white/[0.02]" />
-                  <div className="absolute left-1/2 top-[4%] h-[5.5%] w-[22%] -translate-x-1/2 border-x-2 border-b-2 border-white/40" />
-                  <div className="absolute left-1/2 top-[15.5%] h-2 w-2 -translate-x-1/2 rounded-full bg-white/70" />
-                  <div className="absolute left-1/2 top-[19%] h-[6%] w-[20%] -translate-x-1/2 rounded-b-full border-x-2 border-b-2 border-white/30" />
-                  {/* Bottom box */}
-                  <div className="absolute bottom-[4%] left-1/2 h-[15%] w-[46%] -translate-x-1/2 border-x-2 border-t-2 border-white/40 bg-white/[0.02]" />
-                  <div className="absolute bottom-[4%] left-1/2 h-[5.5%] w-[22%] -translate-x-1/2 border-x-2 border-t-2 border-white/40" />
-                  <div className="absolute bottom-[15.5%] left-1/2 h-2 w-2 -translate-x-1/2 rounded-full bg-white/70" />
-                  <div className="absolute bottom-[19%] left-1/2 h-[6%] w-[20%] -translate-x-1/2 rounded-t-full border-x-2 border-t-2 border-white/30" />
-                  {/* Corners */}
-                  <div className="absolute left-[4%] top-[4%] h-7 w-7 rounded-br-full border-r-2 border-b-2 border-white/30" />
-                  <div className="absolute right-[4%] top-[4%] h-7 w-7 rounded-bl-full border-l-2 border-b-2 border-white/30" />
-                  <div className="absolute bottom-[4%] left-[4%] h-7 w-7 rounded-tr-full border-r-2 border-t-2 border-white/30" />
-                  <div className="absolute bottom-[4%] right-[4%] h-7 w-7 rounded-tl-full border-l-2 border-t-2 border-white/30" />
-
-                  {/* Players */}
                   {formation.slots.map((slotDef) => {
                     const starter = starters.find((s) => s.slotIndex === slotDef.slotIndex);
                     const player = starter ? playersById.get(starter.playerId) : null;
@@ -721,30 +709,31 @@ export default function LineupEditorPage() {
                           onClick={(e) => e.preventDefault()}
                           aria-label={player ? `${player.name}, ${slotDef.position}` : `Empty ${slotDef.position} slot`}
                         >
-                          <div className={`relative flex h-10 w-10 items-center justify-center rounded-full border-2 shadow-[0_8px_18px_rgba(0,0,0,0.4)] transition-all md:h-12 md:w-12 ${
-                            isSelected ? "scale-110 ring-2 ring-[#f5c86a] ring-offset-2 ring-offset-[#196c3f]" : "hover:scale-105"
-                          }`}
+                          <div
+                            className={`relative flex h-11 w-11 items-center justify-center rounded-full border-2 shadow-[0_8px_18px_rgba(0,0,0,0.42)] transition-all duration-150 md:h-12 md:w-12 ${
+                              isSelected ? "scale-110 ring-2 ring-[#f5c86a] ring-offset-2 ring-offset-[#1f6f46]" : "hover:scale-105"
+                            }`}
                             style={{
                               backgroundColor: isGK ? (club.secondaryColor || "#e7c66a") : club.primaryColor,
                               color: isGK ? (club.primaryColor || "#111") : club.secondaryColor,
-                              borderColor: isSelected ? "#f5c86a" : "rgba(255,255,255,0.85)",
+                              borderColor: isSelected ? "#f5c86a" : "rgba(255,255,255,0.88)",
                             }}
                           >
-                            <span className="font-display text-[12px] font-800 md:text-[14px]">{player ? player.ovr : "--"}</span>
-                            <span className={`absolute -bottom-1 -right-1 flex h-[18px] min-w-[18px] items-center justify-center rounded-sm px-1 font-display text-[7px] font-800 tracking-[0.04em] ${
-                              isGK ? "bg-[#e7c66a] text-[#1a1a10]" : "bg-[#0f1a16] text-[#f3f6f8]"
-                            }`} style={{ border: "1px solid rgba(255,255,255,0.25)" }}>
+                            <span className="font-display text-[13px] font-800 leading-none md:text-[15px]">{player ? player.ovr : "--"}</span>
+                            <span
+                              className={`absolute -bottom-1 -right-1 flex h-[18px] min-w-[20px] items-center justify-center rounded-[4px] px-1 font-display text-[7px] font-800 tracking-[0.04em] ${
+                                isGK ? "bg-[#e7c66a] text-[#1a1a10]" : "bg-[#0f1a16] text-[#f3f6f8]"
+                              }`}
+                              style={{ border: "1px solid rgba(255,255,255,0.25)" }}
+                            >
                               {slotDef.position}
                             </span>
                           </div>
-                          <div className={`mt-1.5 min-w-[68px] max-w-[90px] rounded-sm px-1.5 py-0.5 text-center shadow-md backdrop-blur-[1px] ${
-                            isSelected ? "bg-[#f5c86a] text-[#14110a]" : "bg-black/70 text-white"
+                          <div className={`mt-1.5 min-w-[68px] max-w-[94px] rounded-md px-1.5 py-1 text-center shadow-md backdrop-blur-[2px] ${
+                            isSelected ? "bg-[#f5c86a] text-[#14110a]" : "bg-black/72 text-white border border-white/10"
                           }`}>
-                            <p className="truncate text-[8px] font-800 uppercase tracking-[0.03em] md:text-[9px]">
+                            <p className="truncate text-[8px] font-800 uppercase tracking-[0.04em] md:text-[9px]">
                               {player ? player.lastName : "Empty"}
-                            </p>
-                            <p className={`text-[7px] font-700 tracking-[0.08em] uppercase ${isSelected ? "text-[#173016]" : "text-[#d5dde5]"}`}>
-                              {player ? player.mainPosition : slotDef.position}
                             </p>
                           </div>
                         </button>
@@ -754,31 +743,27 @@ export default function LineupEditorPage() {
                 </div>
               </div>
 
-              <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-white/8 pt-4">
-                <div className="flex flex-wrap gap-x-5 gap-y-2 text-[11px] tracking-[0.06em] text-[#8d99a6]">
-                  <span><span className="text-[#f5c86a]">Click</span> select / swap</span>
-                  <span><span className="text-[#f5c86a]">Drag</span> reposition</span>
-                  <span><span className="text-[#f5c86a]">Bench</span> substitute</span>
+              <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-white/8 pt-4">
+                <div className="flex flex-wrap gap-x-5 gap-y-2 text-[11px] tracking-[0.04em] text-[#8d99a6]">
+                  <span><span className="text-[#f5c86a] font-semibold">Click</span> select / swap</span>
+                  <span><span className="text-[#f5c86a] font-semibold">Drag</span> reposition</span>
+                  <span><span className="text-[#f5c86a] font-semibold">Bench</span> substitute in</span>
                 </div>
                 <p className="text-[11px] text-[#7f8c98]">Custom positions are saved with your lineup.</p>
               </div>
             </div>
           </section>
 
-          {/* Right panel */}
           <section className="flex flex-col gap-5">
-            {/* Bench */}
-            <div className="panel p-4 md:p-5">
+            <div className="panel rounded-2xl p-5">
               <div className="flex items-center justify-between gap-3 border-b border-white/10 pb-4">
                 <div>
-                  <p className="font-display text-[10px] tracking-[0.2em] text-[#8d99a6] uppercase">Substitutes / Bench</p>
-                  <p className="font-display mt-1 text-2xl font-800 uppercase text-[#f3f6f8]">{bench.length} players</p>
+                  <p className="stat-label">Substitutes / Bench</p>
+                  <p className="font-display mt-2 text-2xl font-700 uppercase text-[#f3f6f8]">{bench.length} players</p>
                 </div>
-                <button className="text-[11px] font-semibold tracking-[0.08em] text-[#8d99a6] uppercase hover:text-[#f5c86a]" onClick={autoFillBenchOrder} type="button">
-                  Sort bench
-                </button>
+                <button className="btn-ghost" onClick={autoFillBenchOrder} type="button">Sort bench</button>
               </div>
-              <div className="mt-3 grid gap-2 sm:grid-cols-2 2xl:grid-cols-1">
+              <div className="mt-4 grid gap-2 sm:grid-cols-2 2xl:grid-cols-1">
                 {bench.map((b) => {
                   const p = playersById.get(b.playerId);
                   if (!p) return null;
@@ -789,24 +774,18 @@ export default function LineupEditorPage() {
                       key={`bench-${b.slotIndex}-${b.playerId}`}
                       type="button"
                       onClick={() => handleBenchClick(b.slotIndex)}
-                      className={`flex w-full items-center gap-3 border px-3 py-2.5 text-left transition-all ${
-                        isSelected
-                          ? "border-[#f5c86a]/50 bg-[#f5c86a]/10"
-                          : "border-white/8 bg-white/[0.02] hover:border-white/20 hover:bg-white/[0.04]"
-                      }`}
+                      className={`player-card-row w-full text-left ${isSelected ? "selected" : ""}`}
                     >
-                      <div className={`flex h-10 w-10 flex-none items-center justify-center font-display text-sm font-800 ${
-                        isGK ? "bg-[#e7c66a]/15 text-[#e7c66a]" : "bg-white/[0.06] text-[#f3f6f8]"
-                      }`}>
+                      <div className={`ovr-badge ${isGK ? "ovr-great" : p.ovr >= 80 ? "ovr-great" : p.ovr >= 75 ? "ovr-good" : "ovr-mid"}`} style={{ width: 42, height: 42, fontSize: "1.05rem" }}>
                         {p.ovr}
                       </div>
                       <div className="min-w-0 flex-1">
                         <p className="truncate text-sm font-semibold text-[#f3f6f8]">{p.name}</p>
-                        <p className="text-[11px] tracking-[0.04em] text-[#8d99a6] uppercase">{p.mainPosition} · {p.secondaryPosition} · {p.nationality}</p>
+                        <p className="mt-0.5 text-[11px] tracking-[0.03em] text-[#8d99a6]">{p.mainPosition} · {p.secondaryPosition} · {p.nationality}</p>
                       </div>
-                      <div className="text-right">
-                        <p className="font-display text-[10px] tracking-[0.12em] text-[#7f8c98] uppercase">SUB</p>
-                        <p className="text-[11px] text-[#aab6c1]">Age {p.age}</p>
+                      <div className="text-right shrink-0">
+                        <span className="pos-pill">{p.mainPosition}</span>
+                        <p className="mt-1 text-[10px] text-[#8d99a6]">Age {p.age}</p>
                       </div>
                     </button>
                   );
@@ -814,27 +793,26 @@ export default function LineupEditorPage() {
               </div>
             </div>
 
-            {/* Selected player */}
-            <div className="panel p-4 md:p-5">
+            <div className="panel rounded-2xl p-5">
               <div className="border-b border-white/10 pb-4">
-                <p className="font-display text-[10px] tracking-[0.2em] text-[#8d99a6] uppercase">Player details</p>
+                <p className="stat-label">Player details</p>
                 {selectedPlayer ? (
-                  <div className="mt-3">
+                  <div className="mt-4">
                     <div className="flex items-start justify-between gap-3">
-                      <div>
-                        <p className="font-display text-2xl font-800 uppercase text-[#f3f6f8]">{selectedPlayer.name}</p>
+                      <div className="min-w-0">
+                        <p className="font-display text-2xl font-700 uppercase tracking-[0.01em] text-[#f3f6f8] truncate">{selectedPlayer.name}</p>
                         <p className="mt-1 text-sm text-[#98a6b3]">{selectedPlayer.nationality} · Age {selectedPlayer.age}</p>
+                        <div className="mt-3 flex flex-wrap gap-2">
+                          <span className="chip chip-gold">{selectedPlayer.mainPosition}</span>
+                          <span className="chip chip-muted">{selectedPlayer.secondaryPosition}</span>
+                        </div>
                       </div>
-                      <div className="border border-[#f5c86a]/25 bg-[#f5c86a]/10 px-3 py-2 text-center">
-                        <p className="font-display text-[10px] tracking-[0.16em] text-[#9fb59e] uppercase">OVR</p>
-                        <p className="font-display text-2xl font-800 text-[#f5c86a]">{selectedPlayer.ovr}</p>
+                      <div className="rounded-xl border border-[#f5c86a]/25 bg-[#f5c86a]/10 px-4 py-3 text-center shrink-0">
+                        <p className="stat-label">OVR</p>
+                        <p className="font-display mt-1 text-3xl font-700 text-[#f5c86a]">{selectedPlayer.ovr}</p>
                       </div>
                     </div>
-                    <div className="mt-4 grid grid-cols-2 gap-2 text-sm">
-                      <div className="border border-white/8 bg-black/15 px-3 py-2"><span className="text-[#8d99a6]">Main:</span> <span className="text-[#f3f6f8]">{selectedPlayer.mainPosition}</span></div>
-                      <div className="border border-white/8 bg-black/15 px-3 py-2"><span className="text-[#8d99a6]">Alt:</span> <span className="text-[#f3f6f8]">{selectedPlayer.secondaryPosition}</span></div>
-                    </div>
-                    <div className="mt-4 grid grid-cols-2 gap-x-4 gap-y-3 text-[12px]">
+                    <div className="mt-5 grid grid-cols-2 gap-x-4 gap-y-4 text-[12px]">
                       <Attr label="PAC" value={selectedPlayer.pace} />
                       <Attr label="SHO" value={selectedPlayer.shooting} />
                       <Attr label="PAS" value={selectedPlayer.passing} />
@@ -842,25 +820,25 @@ export default function LineupEditorPage() {
                       <Attr label="DEF" value={selectedPlayer.defending} />
                       <Attr label="PHY" value={selectedPlayer.physical} />
                     </div>
-                    <p className="mt-4 text-[12px] leading-6 text-[#8d99a6]">
+                    <p className="mt-5 text-[12px] leading-6 text-[#8d99a6]">
                       Select another player or pitch slot to swap this player.
                     </p>
                   </div>
                 ) : (
-                  <p className="mt-3 text-sm leading-6 text-[#98a6b3]">
+                  <p className="mt-3 text-sm leading-7 text-[#98a6b3]">
                     Select a player on the pitch or bench to view details and make substitutions.
                   </p>
                 )}
               </div>
 
               <div className="mt-4">
-                <p className="font-display text-[10px] tracking-[0.2em] text-[#8d99a6] uppercase">Lineup rules</p>
+                <p className="stat-label">Lineup rules</p>
                 <ul className="mt-3 space-y-2 text-[12px] leading-5 text-[#aab6c1]">
-                  <li>• Exactly 11 starters and 14 bench players.</li>
-                  <li>• Only one goalkeeper can be in the starting XI.</li>
-                  <li>• The GK slot must be occupied by a goalkeeper.</li>
-                  <li>• No player can appear twice.</li>
-                  <li>• Formation, positions, and substitutes are saved together.</li>
+                  <li className="flex gap-2"><span className="text-[#f5c86a]">•</span><span>Exactly 11 starters and 14 bench players.</span></li>
+                  <li className="flex gap-2"><span className="text-[#f5c86a]">•</span><span>Only one goalkeeper can be in the starting XI.</span></li>
+                  <li className="flex gap-2"><span className="text-[#f5c86a]">•</span><span>The GK slot must be occupied by a goalkeeper.</span></li>
+                  <li className="flex gap-2"><span className="text-[#f5c86a]">•</span><span>No player can appear twice.</span></li>
+                  <li className="flex gap-2"><span className="text-[#f5c86a]">•</span><span>Formation, positions, and substitutes save together.</span></li>
                 </ul>
               </div>
             </div>
@@ -872,14 +850,15 @@ export default function LineupEditorPage() {
 }
 
 function Attr({ label, value }: { label: string; value: number }) {
+  const tone = value >= 80 ? "bg-[#7ee6c3]" : value >= 70 ? "bg-[#f5c86a]" : "bg-[#c8a96a]";
   return (
     <div>
-      <div className="mb-1 flex items-center justify-between">
+      <div className="mb-1.5 flex items-center justify-between">
         <span className="font-display text-[10px] tracking-[0.14em] text-[#8d99a6] uppercase">{label}</span>
         <span className="font-display text-sm font-700 text-[#f3f6f8]">{value}</span>
       </div>
-      <div className="h-1.5 bg-white/8">
-        <div className="h-full bg-[#f5c86a]" style={{ width: `${Math.min(100, Math.max(0, value))}%` }} />
+      <div className="h-1.5 bg-white/8 rounded-full overflow-hidden">
+        <div className={`h-full rounded-full ${tone}`} style={{ width: `${Math.min(100, Math.max(0, value))}%` }} />
       </div>
     </div>
   );

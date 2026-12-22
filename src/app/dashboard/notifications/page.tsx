@@ -79,25 +79,27 @@ export default function NotificationsPage() {
   return (
     <AppShell active="notifications">
       <div className="mx-auto max-w-[1200px] px-5 py-6 md:px-8">
-        <div className="flex flex-col gap-4 border-b border-white/8 pb-6 md:flex-row md:items-end md:justify-between">
-          <div>
-            <p className="font-display text-[11px] tracking-[0.28em] text-[#f5c86a] uppercase">Inbox</p>
-            <h1 className="font-display mt-2 text-5xl font-700 uppercase tracking-[0.01em] text-[#f3f6f8]">Notifications</h1>
-            <p className="mt-3 text-sm leading-7 text-[#98a6b3]">Transfer updates, contract decisions, scouting reports and club activity.</p>
-          </div>
-          <div className="flex items-center gap-3">
-            <div className="metric-card min-w-[140px]">
-              <p className="metric-label">Unread</p>
-              <p className="metric-value text-[#f5c86a]">{unreadCount}</p>
+        <div className="page-hero">
+          <div className="page-hero-inner">
+            <div>
+              <p className="page-kicker">Inbox</p>
+              <h1 className="page-title mt-4 text-4xl sm:text-5xl md:text-6xl">Notifications</h1>
+              <p className="page-sub mt-4 max-w-2xl">Transfer updates, contract decisions, scouting reports and club activity.</p>
             </div>
-            <button className="btn-secondary px-4 py-3 text-[12px]" onClick={markAllRead} disabled={unreadCount === 0}>Mark all read</button>
+            <div className="flex items-center gap-3">
+              <div className="stat-block min-w-[120px]">
+                <p className="stat-label">Unread</p>
+                <p className="stat-value stat-value-gold mt-2">{unreadCount}</p>
+              </div>
+              <button className="btn-secondary px-4 py-3 text-[12px]" onClick={markAllRead} disabled={unreadCount === 0}>Mark all read</button>
+            </div>
           </div>
         </div>
 
         {error && <div className="mt-5 rounded-lg border border-[#ff6f6a]/25 bg-[#ff6f6a]/[0.06] px-4 py-3 text-sm text-[#ffbfba]">{error}</div>}
 
         {loading ? (
-          <div className="mt-8 text-[#98a6b3]">Loading notifications...</div>
+          <div className="mt-10 panel rounded-2xl p-10 text-center"><div className="spinner mx-auto" /><p className="font-display mt-5 text-[12px] tracking-[0.24em] text-[#8d99a6] uppercase">Loading notifications</p></div>
         ) : items.length === 0 ? (
           <div className="mt-8 panel rounded-xl p-10 text-center">
             <p className="font-display text-2xl font-700 uppercase text-[#f3f6f8]">All caught up</p>

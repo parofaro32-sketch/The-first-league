@@ -242,10 +242,11 @@ export default function DashboardPage() {
 
   if (loadState === "loading" || (!data && !error)) {
     return (
-      <main className="min-h-screen bg-[#090c10] flex items-center justify-center">
+      <main className="min-h-screen flex items-center justify-center">
         <div className="text-center">
-          <div className="mx-auto mb-4 h-10 w-10 rounded-full border-2 border-white/10 border-t-[#f5c86a] animate-spin" />
-          <p className="text-[#98a6b3]">Loading club dashboard...</p>
+          <div className="spinner mx-auto" />
+          <p className="font-display mt-5 text-[12px] tracking-[0.24em] text-[#8d99a6] uppercase">Loading club dashboard</p>
+          <p className="mt-2 text-sm text-[#7f8c98]">Preparing your squad and fixtures...</p>
         </div>
       </main>
     );
@@ -253,11 +254,12 @@ export default function DashboardPage() {
 
   if (loadState === "error" || !data || !derived) {
     return (
-      <main className="min-h-screen bg-[#090c10] flex items-center justify-center px-5">
-        <div className="panel max-w-lg w-full rounded-xl p-8 text-center">
-          <p className="font-display text-3xl font-700 uppercase text-[#f3f6f8]">Dashboard unavailable</p>
+      <main className="min-h-screen flex items-center justify-center px-5">
+        <div className="panel max-w-lg w-full rounded-2xl p-8 text-center">
+          <p className="page-kicker justify-center">Club Dashboard</p>
+          <p className="font-display mt-4 text-3xl font-700 uppercase text-[#f3f6f8]">Dashboard unavailable</p>
           <p className="mt-3 text-sm leading-7 text-[#ffbfba]">{error || "Something went wrong."}</p>
-          <div className="mt-6 flex justify-center gap-3">
+          <div className="mt-6 flex justify-center gap-3 flex-wrap">
             <button className="btn-secondary px-4 py-2.5 text-[12px]" onClick={() => { setError(null); setLoadState("loading"); void load(0); }}>Retry</button>
             {errorKind === "no_session" ? (
               <button className="btn-primary px-4 py-2.5 text-[12px]" onClick={() => router.push("/login?next=/dashboard")}>Sign in</button>
@@ -356,31 +358,35 @@ export default function DashboardPage() {
               <button className="btn-secondary px-4 py-2 text-[12px]" onClick={() => router.push("/dashboard/lineup")}>Edit lineup</button>
             </div>
 
-            <div className="mt-5 overflow-hidden rounded-lg border border-white/10 bg-[#165635]">
-              <div className="relative mx-auto aspect-[4/5] max-h-[560px] w-full max-w-[520px]">
-                <div className="absolute inset-0 pitch-surface opacity-90" />
-                <div className="absolute inset-[4%] border border-white/25" />
-                <div className="absolute left-[4%] right-[4%] top-1/2 h-px bg-white/25" />
-                <div className="absolute left-1/2 top-1/2 h-[18%] w-[28%] -translate-x-1/2 -translate-y-1/2 rounded-full border border-white/25" />
-                <div className="absolute left-1/2 top-[4%] h-[12%] w-[38%] -translate-x-1/2 border-x border-b border-white/25" />
-                <div className="absolute bottom-[4%] left-1/2 h-[12%] w-[38%] -translate-x-1/2 border-x border-t border-white/25" />
-                <div className="absolute left-1/2 top-[4%] h-[4%] w-[16%] -translate-x-1/2 border-x border-b border-white/20" />
-                <div className="absolute bottom-[4%] left-1/2 h-[4%] w-[16%] -translate-x-1/2 border-x border-t border-white/20" />
+            <div className="mt-5 pitch-wrap">
+              <div className="relative mx-auto aspect-[4/5] max-h-[600px] w-full max-w-[560px] overflow-hidden rounded-lg" style={{ background: "repeating-linear-gradient(180deg, #2f8a57 0px, #2f8a57 72px, #287c4e 72px, #287c4e 144px)" }}>
+                <div className="absolute inset-0 bg-[radial-gradient(ellipse_70%_35%_at_50%_0%,rgba(255,255,255,0.10),transparent_70%)]" />
+                <div className="absolute inset-[4%] border-2 border-white/30 rounded-sm" />
+                <div className="absolute left-[4%] right-[4%] top-1/2 h-[2px] bg-white/30 -translate-y-1/2" />
+                <div className="absolute left-1/2 top-1/2 h-[18%] w-[28%] -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white/30" />
+                <div className="absolute left-1/2 top-1/2 h-2 w-2 -translate-x-1/2 -translate-y-1/2 rounded-full bg-white/60" />
+                <div className="absolute left-1/2 top-[4%] h-[12%] w-[38%] -translate-x-1/2 border-x-2 border-b-2 border-white/30" />
+                <div className="absolute bottom-[4%] left-1/2 h-[12%] w-[38%] -translate-x-1/2 border-x-2 border-t-2 border-white/30" />
+                <div className="absolute left-1/2 top-[4%] h-[4%] w-[16%] -translate-x-1/2 border-x-2 border-b-2 border-white/20" />
+                <div className="absolute bottom-[4%] left-1/2 h-[4%] w-[16%] -translate-x-1/2 border-x-2 border-t-2 border-white/20" />
                 {formation.slots.map((slot) => {
                   const starter = starters.find((s) => s.slotIndex === slot.slotIndex);
                   const p = starter?.player;
                   const x = starter?.customX ?? slot.x;
                   const y = starter?.customY ?? slot.y;
+                  const isGK = slot.position === "GK";
                   return (
-                    <div key={slot.slotIndex} className="absolute -translate-x-1/2 -translate-y-1/2 text-center" style={{ left: `${x}%`, top: `${y}%`, width: "86px" }}>
-                      <div className="mx-auto flex h-10 w-10 items-center justify-center rounded-full border-2 text-[11px] font-800 shadow-lg"
-                        style={{ backgroundColor: club.primaryColor, color: club.secondaryColor, borderColor: club.secondaryColor }}
-                        title={p ? p.name : slot.position}>
-                        {p ? p.ovr : "—"}
+                    <div key={slot.slotIndex} className="absolute -translate-x-1/2 -translate-y-1/2 text-center" style={{ left: `${x}%`, top: `${y}%` }}>
+                      <div
+                        className="mx-auto flex h-11 w-11 items-center justify-center rounded-full border-2 shadow-[0_8px_18px_rgba(0,0,0,0.42)] relative"
+                        style={{ backgroundColor: isGK ? (club.secondaryColor || "#e7c66a") : club.primaryColor, color: isGK ? (club.primaryColor || "#111") : club.secondaryColor, borderColor: "rgba(255,255,255,0.9)" }}
+                        title={p ? p.name : slot.position}
+                      >
+                        <span className="font-display text-[14px] font-800 leading-none">{p ? p.ovr : "—"}</span>
+                        <span className="absolute -bottom-1 -right-1 flex h-[18px] min-w-[20px] items-center justify-center rounded-[4px] px-1 font-display text-[7px] font-800 tracking-[0.04em]" style={{ background: isGK ? "#e7c66a" : "#0f1a16", color: isGK ? "#1a1a10" : "#f3f6f8", border: "1px solid rgba(255,255,255,0.25)" }}>{slot.position}</span>
                       </div>
-                      <div className="mt-1 rounded bg-black/60 px-1.5 py-1">
-                        <p className="truncate text-[9px] font-700 uppercase tracking-[0.03em] text-white">{p ? p.lastName : slot.position}</p>
-                        <p className="text-[8px] tracking-[0.08em] text-[#d6e2db] uppercase">{slot.position}</p>
+                      <div className="mt-1.5 min-w-[64px] max-w-[84px] rounded-md bg-black/72 border border-white/10 px-1.5 py-1 shadow-md backdrop-blur-[2px]">
+                        <p className="truncate text-[8px] font-800 uppercase tracking-[0.04em] text-white">{p ? p.lastName : "Empty"}</p>
                       </div>
                     </div>
                   );
@@ -400,54 +406,28 @@ export default function DashboardPage() {
               <button className="btn-secondary px-4 py-2 text-[12px]" onClick={() => router.push("/dashboard/transfers")}>Open market</button>
             </div>
 
-            <div className="mt-4 overflow-auto">
-              <table className="w-full min-w-[560px] border-collapse text-left text-sm">
-                <thead>
-                  <tr className="border-b border-white/10 text-[10px] tracking-[0.14em] text-[#8d99a6] uppercase">
-                    <th className="py-3 pr-3 font-semibold">Player</th>
-                    <th className="py-3 pr-3 font-semibold">Pos</th>
-                    <th className="py-3 pr-3 font-semibold">Age</th>
-                    <th className="py-3 pr-3 font-semibold">Nat</th>
-                    <th className="py-3 pr-3 font-semibold">OVR</th>
-                    <th className="py-3 pr-3 font-semibold">Playstyles</th>
-                    <th className="py-3 font-semibold">Status</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {[...starters.map((s) => ({ ...s.player, status: "Starter" as const })), ...bench.map((s) => ({ ...s.player, status: "Bench" as const }))].map((p) => (
-                    <tr key={`${p.status}-${p.id}`} className="border-b border-white/6 hover:bg-white/[0.02]">
-                      <td className="py-3 pr-3">
-                        <div className="flex items-center gap-3">
-                          <span className="inline-flex h-8 w-8 items-center justify-center rounded bg-white/[0.05] font-display text-[10px] font-700 text-[#dbe4ec]">{p.mainPosition}</span>
-                          <div>
-                            <p className="font-medium text-[#f3f6f8]">{p.name}</p>
-                            <p className="text-[11px] text-[#7f8c98]">{p.secondaryPosition} secondary</p>
-                          </div>
-                        </div>
-                      </td>
-                      <td className="py-3 pr-3 text-[#d5dde5]">{p.mainPosition}</td>
-                      <td className="py-3 pr-3 text-[#c9d4de]">{p.age}</td>
-                      <td className="py-3 pr-3 text-[#c9d4de]">{p.nationality}</td>
-                      <td className="py-3 pr-3">
-                        <span className={`font-display text-base font-800 ${p.ovr >= 80 ? "text-[#f5c86a]" : p.ovr >= 72 ? "text-[#7ee6c3]" : "text-[#d7e1ea]"}`}>{p.ovr}</span>
-                      </td>
-                      <td className="py-3 pr-3">
-                        <div className="flex flex-wrap gap-1">
-                          {(p.playstyles || []).length > 0 ? (p.playstyles || []).slice(0, 2).map((s) => (
-                            <span key={s} className="rounded border border-white/10 bg-white/[0.04] px-1.5 py-0.5 text-[9px] text-[#cfd8e1] whitespace-nowrap">{s.replace(/_/g, ' ')}</span>
-                          )) : <span className="text-[11px] text-[#7f8c98]">—</span>}
-                          {(p.playstyles || []).length > 2 ? <span className="text-[9px] text-[#8d99a6]">+{(p.playstyles || []).length - 2}</span> : null}
-                        </div>
-                      </td>
-                      <td className="py-3">
-                        <span className={`inline-flex rounded border px-2 py-1 text-[10px] font-700 tracking-[0.1em] uppercase ${p.status === "Starter" ? "border-[#f5c86a]/25 bg-[#f5c86a]/10 text-[#f5c86a]" : "border-white/10 bg-white/[0.03] text-[#aab6c1]"}`}>
-                          {p.status}
-                        </span>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+            <div className="mt-4 space-y-2 max-h-[640px] overflow-auto pr-1">
+              {[...starters.map((s) => ({ ...s.player, status: "Starter" as const })), ...bench.map((s) => ({ ...s.player, status: "Bench" as const }))].map((p) => {
+                const ovrClass = p.ovr >= 82 ? "ovr-elite" : p.ovr >= 76 ? "ovr-great" : p.ovr >= 70 ? "ovr-good" : "ovr-mid";
+                return (
+                  <div key={`${p.status}-${p.id}`} className="player-card-row">
+                    <div className={`ovr-badge ${ovrClass}`} style={{ width: 46, height: 46 }}>{p.ovr}</div>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <p className="truncate font-semibold text-[#f3f6f8]">{p.name}</p>
+                        <span className={`chip ${p.status === "Starter" ? "chip-gold" : "chip-muted"}`} style={{ padding: "2px 8px", fontSize: 9 }}>{p.status}</span>
+                      </div>
+                      <p className="mt-1 text-[11px] tracking-[0.02em] text-[#8d99a6]">{p.nationality} · Age {p.age} · {p.secondaryPosition}</p>
+                    </div>
+                    <div className="hidden sm:flex flex-wrap gap-1 justify-end max-w-[180px]">
+                      {(p.playstyles || []).slice(0, 2).map((ps) => (
+                        <span key={ps} className="rounded border border-white/10 bg-white/[0.04] px-1.5 py-0.5 text-[9px] text-[#cfd8e1] whitespace-nowrap">{ps.replace(/_/g, " ")}</span>
+                      ))}
+                    </div>
+                    <span className="pos-pill shrink-0">{p.mainPosition}</span>
+                  </div>
+                );
+              })}
             </div>
           </section>
         </div>

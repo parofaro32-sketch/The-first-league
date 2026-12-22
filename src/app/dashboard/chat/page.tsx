@@ -196,18 +196,20 @@ export default function ChatPage() {
   return (
     <AppShell active="chat">
       <div className="mx-auto max-w-[1400px] px-5 py-6 md:px-8">
-        <div className="flex flex-col gap-4 border-b border-white/8 pb-6 md:flex-row md:items-end md:justify-between">
-          <div>
-            <p className="font-display text-[11px] tracking-[0.28em] text-[#f5c86a] uppercase">League Communication</p>
-            <h1 className="font-display mt-2 text-5xl font-700 uppercase tracking-[0.01em] text-[#f3f6f8]">Server chat</h1>
-            <p className="mt-3 text-sm leading-7 text-[#98a6b3]">
-              {serverName ? `${serverName} — ` : ""}Real-time room for managers in the same league. Messages are scoped to this server only.
-            </p>
-          </div>
-          <div className="metric-card min-w-[220px]">
-            <p className="metric-label">Posting as</p>
-            <p className="mt-2 font-display text-lg font-700 uppercase text-[#f3f6f8]">{myClubName || "Your club"}</p>
-            <p className="mt-1 text-xs text-[#8d99a6]">Identity is verified by your account.</p>
+        <div className="page-hero">
+          <div className="page-hero-inner">
+            <div>
+              <p className="page-kicker">League Communication</p>
+              <h1 className="page-title mt-4 text-4xl sm:text-5xl md:text-6xl">Server Chat</h1>
+              <p className="page-sub mt-4 max-w-2xl">
+                {serverName ? `${serverName} — ` : ""}Real-time room for managers in the same league. Messages are scoped to this server only.
+              </p>
+            </div>
+            <div className="stat-block min-w-[220px]">
+              <p className="stat-label">Posting as</p>
+              <p className="mt-2 font-display text-xl font-700 uppercase text-[#f3f6f8]">{myClubName || "Your club"}</p>
+              <p className="mt-1 text-xs text-[#8d99a6]">Identity verified by your account.</p>
+            </div>
           </div>
         </div>
 
@@ -229,7 +231,7 @@ export default function ChatPage() {
 
             <div ref={listRef} onScroll={onScroll} className="flex-1 overflow-y-auto px-5 py-5 space-y-4 bg-[linear-gradient(180deg,rgba(0,0,0,0.10),rgba(0,0,0,0.0))]">
               {loading ? (
-                <div className="text-[#98a6b3]">Loading messages...</div>
+                <div className="flex min-h-[320px] items-center justify-center"><div className="text-center"><div className="spinner mx-auto" /><p className="font-display mt-4 text-[11px] tracking-[0.22em] text-[#8d99a6] uppercase">Loading messages</p></div></div>
               ) : messages.length === 0 ? (
                 <div className="flex min-h-[320px] items-center justify-center text-center">
                   <div>

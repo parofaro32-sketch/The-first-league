@@ -60,33 +60,32 @@ export default function ServersPage() {
   }, []);
 
   return (
-    <main className="min-h-screen bg-[#090c10] text-[#f3f6f8]">
-      <div className="mx-auto max-w-7xl px-5 py-6 md:px-8">
-        <header className="flex flex-col gap-5 border-b border-white/8 pb-6 md:flex-row md:items-end md:justify-between">
-          <div>
-            <button onClick={() => router.push("/menu")} className="font-display mb-4 inline-flex items-center gap-2 text-[11px] font-700 tracking-[0.18em] text-[#8d99a6] uppercase hover:text-white">
-              <span aria-hidden="true">←</span> Back to menu
-            </button>
-            <p className="font-display text-[11px] font-700 tracking-[0.32em] text-[#f5c86a] uppercase">Server Selection</p>
-            <h1 className="font-display mt-2 text-5xl font-700 uppercase tracking-[0.01em] text-[#f3f6f8] sm:text-6xl">
-              Choose your world
-            </h1>
-            <p className="mt-3 max-w-2xl text-sm leading-7 text-[#98a6b3]">
-              Each server is an independent league world with 10 clubs. Pick a server, claim a club, and start your career.
-            </p>
-          </div>
-          <div className="panel flex items-center gap-6 rounded-xl px-5 py-4">
+    <main className="min-h-screen text-[#f3f6f8]">
+      <div className="mx-auto max-w-[1600px] px-5 py-6 md:px-8">
+        <div className="page-hero">
+          <div className="page-hero-inner">
             <div>
-              <p className="font-display text-[10px] tracking-[0.2em] text-[#8d99a6] uppercase">Servers</p>
-              <p className="font-display text-2xl font-700 text-[#f3f6f8]">{servers.length || 30}</p>
+              <button onClick={() => router.push("/menu")} className="font-display mb-5 inline-flex items-center gap-2 text-[11px] font-700 tracking-[0.18em] text-[#8d99a6] uppercase hover:text-white">
+                <span aria-hidden="true">←</span> Back to menu
+              </button>
+              <p className="page-kicker">Server Selection</p>
+              <h1 className="page-title mt-4 text-4xl sm:text-5xl md:text-6xl">Choose your world</h1>
+              <p className="page-sub mt-4 max-w-2xl">
+                Each server is an independent league world with 10 clubs. Pick a server, claim a club, and start your career.
+              </p>
             </div>
-            <div className="h-10 w-px bg-white/10" />
-            <div>
-              <p className="font-display text-[10px] tracking-[0.2em] text-[#8d99a6] uppercase">Clubs / server</p>
-              <p className="font-display text-2xl font-700 text-[#f3f6f8]">10</p>
+            <div className="grid grid-cols-2 gap-3">
+              <div className="stat-block">
+                <p className="stat-label">Servers</p>
+                <p className="stat-value stat-value-gold mt-2">{servers.length || 30}</p>
+              </div>
+              <div className="stat-block">
+                <p className="stat-label">Clubs / server</p>
+                <p className="stat-value mt-2">10</p>
+              </div>
             </div>
           </div>
-        </header>
+        </div>
 
         {userClub && (
           <div className="mt-6 flex flex-col gap-3 rounded-xl border border-[#f5c86a]/25 bg-[#f5c86a]/[0.06] px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
@@ -103,11 +102,14 @@ export default function ServersPage() {
         )}
 
         {loading && (
-          <div className="mt-10 panel rounded-xl p-8 text-center text-[#98a6b3]">Loading servers...</div>
+          <div className="mt-10 panel rounded-2xl p-10 text-center">
+            <div className="spinner mx-auto" />
+            <p className="font-display mt-5 text-[12px] tracking-[0.24em] text-[#8d99a6] uppercase">Loading servers</p>
+          </div>
         )}
 
         {error && (
-          <div className="mt-10 rounded-xl border border-[#ff6f6a]/25 bg-[#ff6f6a]/[0.06] p-6 text-[#ffbfba]">
+          <div className="mt-10 notice notice-error rounded-2xl p-6">
             <p className="font-display text-lg font-700 uppercase">Could not load servers</p>
             <p className="mt-2 text-sm">{error}</p>
             <button className="btn-secondary mt-4 px-4 py-2 text-[12px]" onClick={() => window.location.reload()}>Retry</button>

@@ -53,12 +53,16 @@ export default function SettingsPage() {
   return (
     <AppShell active="settings">
       <div className="mx-auto max-w-[1100px] px-5 py-6 md:px-8">
-        <div className="border-b border-white/8 pb-6">
-          <p className="font-display text-[11px] tracking-[0.28em] text-[#f5c86a] uppercase">Account</p>
-          <h1 className="font-display mt-2 text-5xl font-700 uppercase tracking-[0.01em] text-[#f3f6f8]">Settings</h1>
-          <p className="mt-3 max-w-2xl text-sm leading-7 text-[#98a6b3]">
-            Manage your session and review your club connection. Club ownership and progress are saved to your account.
-          </p>
+        <div className="page-hero">
+          <div className="page-hero-inner">
+            <div>
+              <p className="page-kicker">Account</p>
+              <h1 className="page-title mt-4 text-4xl sm:text-5xl md:text-6xl">Settings</h1>
+              <p className="page-sub mt-4 max-w-2xl">
+                Manage your session and review your club connection. Club ownership and progress are saved to your account.
+              </p>
+            </div>
+          </div>
         </div>
 
         {notice && <div className="mt-5 rounded-lg border border-[#ff6f6a]/25 bg-[#ff6f6a]/[0.06] px-4 py-3 text-sm text-[#ffbfba]">{notice}</div>}

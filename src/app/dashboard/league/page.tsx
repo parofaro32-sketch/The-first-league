@@ -90,23 +90,25 @@ export default function LeaguePage() {
   return (
     <AppShell active="league">
       <div className="mx-auto max-w-[1680px] px-5 py-6 md:px-8">
-        <div className="flex flex-col gap-5 border-b border-white/8 pb-6 lg:flex-row lg:items-end lg:justify-between">
-          <div>
-            <p className="font-display text-[11px] tracking-[0.28em] text-[#f5c86a] uppercase">Competition</p>
-            <h1 className="font-display mt-2 text-5xl font-700 uppercase tracking-[0.01em] text-[#f3f6f8]">League Table</h1>
-            <p className="mt-3 max-w-2xl text-sm leading-7 text-[#98a6b3]">
-              {serverName ? `${serverName} · ` : ""}{season ? `${season.name} · ${season.status}` : "No season"}.
-              Standings update from recorded match results. Preseason starts at zero across all clubs.
-            </p>
-          </div>
-          <div className="flex flex-wrap gap-3">
-            <div className="metric-card">
-              <p className="metric-label">Season status</p>
-              <p className="metric-value text-[1.4rem]">{season?.status || "—"}</p>
+        <div className="page-hero">
+          <div className="page-hero-inner">
+            <div>
+              <p className="page-kicker">Competition</p>
+              <h1 className="page-title mt-4 text-4xl sm:text-5xl md:text-6xl">League Table</h1>
+              <p className="page-sub mt-4 max-w-2xl">
+                {serverName ? `${serverName} · ` : ""}{season ? `${season.name} · ${season.status}` : "No season"}.
+                Standings update from recorded match results. Preseason starts at zero across all clubs.
+              </p>
             </div>
-            <button className="btn-primary px-5 py-3 text-[13px] self-end" disabled={busy || !season} onClick={simulate}>
-              {busy ? "Simulating..." : "Simulate next matchweek"}
-            </button>
+            <div className="flex flex-wrap items-end gap-3">
+              <div className="stat-block">
+                <p className="stat-label">Season status</p>
+                <p className="stat-value mt-2 text-[1.6rem]">{season?.status || "—"}</p>
+              </div>
+              <button className="btn-primary px-5 py-3.5 text-[13px]" disabled={busy || !season} onClick={simulate}>
+                {busy ? "Simulating..." : "Simulate next matchweek"}
+              </button>
+            </div>
           </div>
         </div>
 
@@ -114,7 +116,7 @@ export default function LeaguePage() {
         {error && <div className="mt-5 rounded-lg border border-[#ff6f6a]/25 bg-[#ff6f6a]/[0.06] px-4 py-3 text-sm text-[#ffbfba]">{error}</div>}
 
         {loading ? (
-          <div className="mt-8 text-[#98a6b3]">Loading league table...</div>
+          <div className="mt-10 panel rounded-2xl p-10 text-center"><div className="spinner mx-auto" /><p className="font-display mt-5 text-[12px] tracking-[0.24em] text-[#8d99a6] uppercase">Loading league table</p></div>
         ) : (
           <div className="mt-6 grid gap-6 xl:grid-cols-[minmax(0,1.8fr)_minmax(320px,0.8fr)]">
             <section className="panel rounded-xl overflow-hidden">
@@ -128,24 +130,26 @@ export default function LeaguePage() {
               <div className="overflow-auto">
                 <table className="w-full min-w-[860px] text-left text-sm">
                   <thead>
-                    <tr className="border-b border-white/10 text-[10px] tracking-[0.14em] text-[#8d99a6] uppercase">
-                      <th className="px-4 py-3">#</th>
-                      <th className="px-4 py-3">Club</th>
-                      <th className="px-4 py-3">Manager</th>
-                      <th className="px-4 py-3 text-center">P</th>
-                      <th className="px-4 py-3 text-center">W</th>
-                      <th className="px-4 py-3 text-center">D</th>
-                      <th className="px-4 py-3 text-center">L</th>
-                      <th className="px-4 py-3 text-center">GF</th>
-                      <th className="px-4 py-3 text-center">GA</th>
-                      <th className="px-4 py-3 text-center">GD</th>
-                      <th className="px-4 py-3 text-center">Pts</th>
+                    <tr className="border-b border-white/10 text-[10px] tracking-[0.14em] text-[#8d99a6] uppercase bg-white/[0.02]">
+                      <th className="px-4 py-4 font-semibold">#</th>
+                      <th className="px-4 py-4 font-semibold">Club</th>
+                      <th className="px-4 py-4 font-semibold">Manager</th>
+                      <th className="px-4 py-4 text-center font-semibold">P</th>
+                      <th className="px-4 py-4 text-center font-semibold">W</th>
+                      <th className="px-4 py-4 text-center font-semibold">D</th>
+                      <th className="px-4 py-4 text-center font-semibold">L</th>
+                      <th className="px-4 py-4 text-center font-semibold">GF</th>
+                      <th className="px-4 py-4 text-center font-semibold">GA</th>
+                      <th className="px-4 py-4 text-center font-semibold">GD</th>
+                      <th className="px-4 py-4 text-center font-semibold">Pts</th>
                     </tr>
                   </thead>
                   <tbody>
                     {standings.map((row) => (
-                      <tr key={row.clubId} className={`border-b border-white/6 ${row.isMine ? "bg-[#f5c86a]/[0.05]" : ""}`}>
-                        <td className="px-4 py-3 font-display font-700 text-[#f3f6f8]">{row.position}</td>
+                      <tr key={row.clubId} className={`border-b border-white/6 transition-colors hover:bg-white/[0.02] ${row.isMine ? "bg-[#f5c86a]/[0.06]" : ""}`}>
+                        <td className="px-4 py-3">
+                          <span className={`inline-flex h-7 w-7 items-center justify-center rounded-md font-display text-sm font-700 ${row.position <= 3 ? "bg-[#f5c86a]/15 text-[#f5c86a]" : "text-[#c9d4de]"}`}>{row.position}</span>
+                        </td>
                         <td className="px-4 py-3">
                           <div className="flex items-center gap-3">
                             <ClubBadge abbreviation={row.abbreviation} primaryColor={row.primaryColor} secondaryColor={row.secondaryColor} accentColor={row.accentColor} shape={row.badgeShape} size="sm" />

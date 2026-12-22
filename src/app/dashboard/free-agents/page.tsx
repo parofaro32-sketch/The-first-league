@@ -245,26 +245,19 @@ export default function FreeAgentsPage() {
   return (
     <AppShell active="free-agents">
       <div className="mx-auto max-w-[1680px] px-5 py-6 md:px-8">
-        <div className="flex flex-col gap-5 border-b border-white/8 pb-6 lg:flex-row lg:items-end lg:justify-between">
-          <div>
-            <p className="font-display text-[11px] tracking-[0.28em] text-[#f5c86a] uppercase">Recruitment</p>
-            <h1 className="font-display mt-2 text-5xl font-700 uppercase tracking-[0.01em] text-[#f3f6f8]">Free agents</h1>
-            <p className="mt-3 max-w-2xl text-sm leading-7 text-[#98a6b3]">
-              {serverName ? `${serverName} free-agent pool. ` : ""}Scout players to reveal detailed attributes and OVR, then negotiate a contract. Only public information is shown before scouting.
-            </p>
-          </div>
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-            <div className="metric-card">
-              <p className="metric-label">Available</p>
-              <p className="metric-value text-[#f5c86a]">{agents.length}</p>
+        <div className="page-hero">
+          <div className="page-hero-inner">
+            <div>
+              <p className="page-kicker">Recruitment</p>
+              <h1 className="page-title mt-4 text-4xl sm:text-5xl md:text-6xl">Free Agents</h1>
+              <p className="page-sub mt-4 max-w-2xl">
+                {serverName ? `${serverName} free-agent pool. ` : ""}Scout players to reveal detailed attributes and OVR, then negotiate a contract. Only public information is shown before scouting.
+              </p>
             </div>
-            <div className="metric-card">
-              <p className="metric-label">Budget</p>
-              <p className="metric-value text-[1.5rem]">{myClub ? money(myClub.budget) : "—"}</p>
-            </div>
-            <div className="metric-card col-span-2 sm:col-span-1">
-              <p className="metric-label">Scouted</p>
-              <p className="metric-value">{agents.filter((a) => a.scouted).length}</p>
+            <div className="grid grid-cols-3 gap-3">
+              <div className="stat-block"><p className="stat-label">Available</p><p className="stat-value stat-value-gold mt-2">{agents.length}</p></div>
+              <div className="stat-block"><p className="stat-label">Budget</p><p className="stat-value mt-2 text-2xl sm:text-[2rem]">{myClub ? money(myClub.budget) : "—"}</p></div>
+              <div className="stat-block"><p className="stat-label">Scouted</p><p className="stat-value mt-2">{agents.filter((a) => a.scouted).length}</p></div>
             </div>
           </div>
         </div>
@@ -309,43 +302,51 @@ export default function FreeAgentsPage() {
         </div>
 
         {loading ? (
-          <div className="mt-8 text-[#98a6b3]">Loading free agents...</div>
+          <div className="mt-10 panel rounded-2xl p-10 text-center">
+            <div className="spinner mx-auto" />
+            <p className="font-display mt-5 text-[12px] tracking-[0.24em] text-[#8d99a6] uppercase">Loading free agents</p>
+          </div>
         ) : (
           <div className="mt-6 grid gap-4 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
-            {filtered.map((a) => (
-              <div key={a.id} className="player-card">
+            {filtered.map((a) => {
+              const ovrTone = !a.scouted ? "bg-[linear-gradient(180deg,#8a939c,#666f78)] text-[#121416]" : (a.ovr || 0) >= 82 ? "bg-[linear-gradient(180deg,#7ee6c3,#49c79b)] text-[#121820]" : (a.ovr || 0) >= 76 ? "bg-[linear-gradient(180deg,#f8d983,#efbe57)] text-[#121820]" : "bg-[linear-gradient(180deg,#d7e2eb,#aebccc)] text-[#121820]";
+              return (
+              <div key={a.id} className="player-card relative overflow-hidden">
+                <div className="absolute top-0 left-0 right-0 h-[3px]" style={{ background: a.scouted ? "linear-gradient(90deg, #f5c86a, #7ee6c3)" : "linear-gradient(90deg, rgba(255,255,255,0.12), rgba(255,255,255,0.04))" }} />
                 <div className="flex items-start justify-between gap-3">
-                  <div className="flex items-center gap-3">
-                    <div className="player-ovr">{a.scouted ? a.ovr : "?"}</div>
-                    <div>
-                      <p className="font-display text-lg font-700 uppercase tracking-[0.02em] text-[#f3f6f8]">{a.name}</p>
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className={`flex h-14 w-14 items-center justify-center rounded-xl font-display text-[1.7rem] font-700 shadow-[0_8px_18px_rgba(0,0,0,0.22)] shrink-0 ${ovrTone}`}>
+                      {a.scouted ? a.ovr : "?"}
+                    </div>
+                    <div className="min-w-0">
+                      <p className="font-display text-xl font-700 uppercase tracking-[0.01em] text-[#f3f6f8] truncate">{a.name}</p>
                       <p className="mt-1 text-[12px] text-[#95a3af]">{a.nationality}</p>
                     </div>
                   </div>
-                  <span className={`rounded px-2 py-1 text-[10px] font-700 tracking-[0.1em] uppercase ${a.scouted ? "bg-[#7ee6c3]/10 text-[#7ee6c3] border border-[#7ee6c3]/20" : "bg-white/[0.04] text-[#9aa7b3] border border-white/10"}`}>
-                    {a.scouted ? "Scouted" : "Unscouted"}
+                  <span className={`chip ${a.scouted ? "chip-green" : "chip-muted"}`}>
+                    {a.scouted ? "Scouted" : "Hidden"}
                   </span>
                 </div>
 
                 <div className="mt-4 flex flex-wrap gap-2">
-                  <span className="pos-badge">{a.mainPosition}</span>
-                  <span className="pos-badge">{a.secondaryPosition}</span>
-                  <span className="pos-badge">Age {a.age}</span>
+                  <span className="pos-pill">{a.mainPosition}</span>
+                  <span className="pos-pill">{a.secondaryPosition}</span>
+                  <span className="pos-pill">Age {a.age}</span>
                 </div>
 
-                <div className="mt-4 grid grid-cols-2 gap-2 text-sm">
-                  <div className="rounded-lg border border-white/8 bg-black/20 p-3">
-                    <p className="text-[10px] tracking-[0.14em] text-[#8d99a6] uppercase">OVR</p>
-                    <p className="mt-1 font-display text-xl font-700 text-[#f3f6f8]">{a.scouted ? a.ovr : "Scout to reveal"}</p>
+                <div className="mt-4 grid grid-cols-2 gap-2">
+                  <div className="rounded-xl border border-white/8 bg-black/20 p-3">
+                    <p className="stat-label">OVR</p>
+                    <p className="mt-1 font-display text-2xl font-700 text-[#f3f6f8]">{a.scouted ? a.ovr : <span className="text-[#6f7c8a]">Locked</span>}</p>
                   </div>
-                  <div className="rounded-lg border border-white/8 bg-black/20 p-3">
-                    <p className="text-[10px] tracking-[0.14em] text-[#8d99a6] uppercase">Potential</p>
-                    <p className="mt-1 font-display text-xl font-700 text-[#f3f6f8]">{a.scouted ? a.potential : "Hidden"}</p>
+                  <div className="rounded-xl border border-white/8 bg-black/20 p-3">
+                    <p className="stat-label">Potential</p>
+                    <p className="mt-1 font-display text-2xl font-700 text-[#f3f6f8]">{a.scouted ? a.potential : <span className="text-[#6f7c8a]">Hidden</span>}</p>
                   </div>
                 </div>
 
-                <p className="mt-4 text-[12px] leading-6 text-[#8d99a6]">
-                  {a.scouted ? "Scouting report available. Review details before making an offer." : "Detailed attributes are hidden. Request a scouting report to unlock player intelligence."}
+                <p className="mt-4 text-[12px] leading-6 text-[#8d99a6] min-h-[40px]">
+                  {a.scouted ? "Report unlocked. Review the player and make your move." : "Attributes locked. Scout this player to reveal OVR, potential and profile."}
                 </p>
                 {a.scouted && (a.playstyles || []).length > 0 && (
                   <div className="mt-3 flex flex-wrap gap-1.5">
@@ -357,17 +358,17 @@ export default function FreeAgentsPage() {
 
                 <div className="mt-5 flex flex-wrap gap-2">
                   <button className="btn-secondary px-3 py-2 text-[11px]" disabled={busy === "scout:" + a.id} onClick={() => scout(a)}>
-                    {busy === "scout:" + a.id ? "Requesting..." : a.scouted ? "Scout again" : "Scout player"}
+                    {busy === "scout:" + a.id ? "Requesting..." : a.scouted ? "Scout again" : "Scout"}
                   </button>
                   {a.scouted && a.scoutingJobId && (
-                    <button className="btn-secondary px-3 py-2 text-[11px]" onClick={() => router.push(`/dashboard/scouting?report=${a.scoutingJobId}`)}>View report</button>
+                    <button className="btn-secondary px-3 py-2 text-[11px]" onClick={() => router.push(`/dashboard/scouting?report=${a.scoutingJobId}`)}>Report</button>
                   )}
-                  <button className="btn-primary px-3 py-2 text-[11px]" onClick={() => { setTarget(a); setNotice(null); }}>
+                  <button className="btn-primary px-3 py-2 text-[11px] ml-auto" onClick={() => { setTarget(a); setNotice(null); }}>
                     Sign player
                   </button>
                 </div>
               </div>
-            ))}
+            );})}
           </div>
         )}
 
