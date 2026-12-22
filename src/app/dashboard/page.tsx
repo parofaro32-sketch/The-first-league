@@ -293,37 +293,56 @@ export default function DashboardPage() {
       } : undefined}
     >
       {/* Hero */}
-      <section className="relative overflow-hidden border-b border-white/8">
-        <div className="absolute inset-0" style={{ background: `radial-gradient(ellipse 900px 400px at 15% 0%, ${club.primaryColor}33, transparent 60%), radial-gradient(ellipse 700px 400px at 85% 100%, ${club.secondaryColor}18, transparent 65%), linear-gradient(180deg, #0f151c 0%, #090c10 100%)` }} />
-        <div className="absolute inset-y-0 right-0 w-1/2 opacity-[0.05]" style={{ backgroundImage: "linear-gradient(rgba(255,255,255,0.08) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,0.08) 1px, transparent 1px)", backgroundSize: "56px 56px" }} />
-        <div className="relative mx-auto grid max-w-[1680px] gap-8 px-5 py-8 md:px-8 lg:grid-cols-[auto_1fr_auto] lg:items-center lg:py-10">
-          <div className="flex items-center gap-5">
-            <div className="rounded-xl border border-white/10 bg-black/20 p-2">
-              <ClubBadge abbreviation={club.abbreviation} primaryColor={club.primaryColor} secondaryColor={club.secondaryColor} accentColor={club.accentColor} shape={club.badgeShape} size="lg" />
-            </div>
-            <div>
-              <p className="font-display text-[11px] font-700 tracking-[0.28em] text-[#f5c86a] uppercase">
-                {club.serverName} <span className="text-[#6f7b87]">/</span> {club.city}
-              </p>
-              <h1 className="font-display mt-2 text-5xl font-700 uppercase leading-[0.9] tracking-[0.01em] text-[#f3f6f8] sm:text-6xl">
-                {club.name}
-              </h1>
-              <p className="mt-3 text-sm text-[#98a6b3]">
-                Manager: <span className="text-[#eef3f7]">{managerName}</span>
-                <span className="mx-2 text-[#5f6d79]">·</span>
-                Est. {club.foundedYear}
-                <span className="mx-2 text-[#5f6d79]">·</span>
-                {club.shortName}
-              </p>
-            </div>
+      <section className="hero-banner">
+        <div className="absolute inset-0" style={{ background: `radial-gradient(ellipse 1000px 460px at 10% 10%, ${club.primaryColor}44, transparent 58%), radial-gradient(ellipse 700px 420px at 90% 85%, ${club.secondaryColor}22, transparent 62%), linear-gradient(180deg, rgba(10,15,20,0.15) 0%, rgba(7,10,14,0.55) 100%)` }} />
+        <div className="absolute inset-y-0 right-0 w-[45%] opacity-[0.06]" style={{ backgroundImage: `repeating-linear-gradient(135deg, ${club.secondaryColor} 0px, ${club.secondaryColor} 2px, transparent 2px, transparent 18px)` }} />
+        <div className="relative mx-auto max-w-[1680px] px-5 py-8 md:px-8 lg:py-10">
+          <div className="flex flex-wrap items-center gap-3 mb-6">
+            <span className="broadcast-strip"><span className="inline-block h-1.5 w-1.5 rounded-full bg-[#7ee6c3]" /> Club Command Centre</span>
+            <span className="chip chip-muted">{club.serverName}</span>
+            <span className="chip chip-muted">Season 2026/27</span>
           </div>
 
-          <div className="hidden lg:block" />
+          <div className="grid gap-8 lg:grid-cols-[minmax(0,1.2fr)_minmax(0,0.8fr)] lg:items-end">
+            <div className="flex items-start gap-5 md:gap-7">
+              <div className="rounded-2xl border border-white/10 bg-black/25 p-3 shadow-[0_20px_50px_rgba(0,0,0,0.35)]">
+                <ClubBadge abbreviation={club.abbreviation} primaryColor={club.primaryColor} secondaryColor={club.secondaryColor} accentColor={club.accentColor} shape={club.badgeShape} size="lg" />
+              </div>
+              <div className="min-w-0">
+                <p className="font-display text-[12px] font-700 tracking-[0.30em] text-[#f5c86a] uppercase">
+                  {club.city} <span className="text-[#7f8c98]">/</span> Est. {club.foundedYear}
+                </p>
+                <h1 className="font-display mt-3 text-5xl font-700 uppercase leading-[0.86] tracking-[0.01em] text-[#f3f6f8] sm:text-6xl md:text-7xl">
+                  {club.name}
+                </h1>
+                <div className="mt-5 flex flex-wrap items-center gap-x-5 gap-y-2 text-sm text-[#a8b6c2]">
+                  <span>Manager <span className="text-[#eef3f7] font-semibold">{managerName}</span></span>
+                  <span className="text-white/15">|</span>
+                  <span>Club <span className="text-[#eef3f7] font-semibold">{club.shortName}</span></span>
+                  <span className="text-white/15">|</span>
+                  <span>Formation <span className="text-[#f5c86a] font-semibold">{formation.name}</span></span>
+                </div>
+              </div>
+            </div>
 
-          <div className="flex flex-wrap gap-3">
-            <button className="btn-primary px-5 py-3 text-[13px]" onClick={() => router.push("/dashboard/lineup")}>Edit tactics</button>
-            <button className="btn-secondary px-5 py-3 text-[13px]" onClick={() => router.push("/dashboard/transfers")}>Transfer market</button>
-            <button className="btn-danger px-5 py-3 text-[13px]" onClick={() => { setNotice(null); setResignText(""); setShowResign(true); }}>Resign</button>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div className="panel rounded-2xl p-5 bg-black/20">
+                <p className="stat-label">Transfer budget</p>
+                <p className="font-display mt-3 text-4xl font-700 text-[#f5c86a]">{formatEuro(club.budget)}</p>
+                <p className="mt-2 text-xs text-[#8d99a6]">Available for fees and deals</p>
+              </div>
+              <div className="panel rounded-2xl p-5 bg-black/20">
+                <p className="stat-label">Squad status</p>
+                <p className="font-display mt-3 text-4xl font-700 text-[#f3f6f8]">{players.length} <span className="text-xl text-[#8d99a6]">players</span></p>
+                <p className="mt-2 text-xs text-[#8d99a6]">Avg OVR {avgOvr} · {starters.length} starters set</p>
+              </div>
+              <div className="sm:col-span-2 flex flex-wrap gap-3 pt-1">
+                <button className="btn-primary px-5 py-3 text-[13px]" onClick={() => router.push("/dashboard/lineup")}>Edit tactics</button>
+                <button className="btn-secondary px-5 py-3 text-[13px]" onClick={() => router.push("/dashboard/transfers")}>Transfer market</button>
+                <button className="btn-secondary px-5 py-3 text-[13px]" onClick={() => router.push("/dashboard/free-agents")}>Free agents</button>
+                <button className="btn-danger px-5 py-3 text-[13px] ml-auto" onClick={() => { setNotice(null); setResignText(""); setShowResign(true); }}>Resign</button>
+              </div>
+            </div>
           </div>
         </div>
       </section>
@@ -339,23 +358,32 @@ export default function DashboardPage() {
           <StatCard label="Server" value={club.serverName} sub="League world" />
         </div>
 
-        <div className="mt-6 grid gap-4 md:grid-cols-2 xl:grid-cols-4">
-          <QuickAction title="Free agents" desc="Scout and sign players without transfer fees." onClick={() => router.push("/dashboard/free-agents")} icon="◎" />
-          <QuickAction title="Scouting" desc="Track pending reports and unlocked attributes." onClick={() => router.push("/dashboard/scouting")} icon="⌕" />
-          <QuickAction title="Server chat" desc="Talk with managers in your league." onClick={() => router.push("/dashboard/chat")} icon="◬" />
-          <QuickAction title="Notifications" desc="Contracts, transfers, reports and messages." onClick={() => router.push("/dashboard/notifications")} icon="◔" />
+        <div className="mt-8">
+          <div className="flex items-end justify-between gap-4 mb-4">
+            <div>
+              <p className="section-kicker">Manager Briefing</p>
+              <h2 className="font-display mt-2 text-3xl font-700 uppercase text-[#f3f6f8]">Control Room</h2>
+            </div>
+            <p className="text-sm text-[#8d99a6] hidden md:block">Jump into the areas that move your club forward.</p>
+          </div>
+          <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+            <QuickAction title="Free agents" desc="Scout and sign players without transfer fees." onClick={() => router.push("/dashboard/free-agents")} icon="◎" />
+            <QuickAction title="Scouting" desc="Track pending reports and unlocked attributes." onClick={() => router.push("/dashboard/scouting")} icon="⌕" />
+            <QuickAction title="Server chat" desc="Talk with managers in your league." onClick={() => router.push("/dashboard/chat")} icon="◬" />
+            <QuickAction title="Notifications" desc="Contracts, transfers, reports and messages." onClick={() => router.push("/dashboard/notifications")} icon="◔" />
+          </div>
         </div>
 
-        <div className="mt-6 grid gap-6 xl:grid-cols-[1.05fr_0.95fr]">
+        <div className="mt-8 grid gap-6 xl:grid-cols-[1.05fr_0.95fr]">
           {/* Starting XI */}
-          <section className="panel rounded-xl p-5 md:p-6">
+          <section className="panel panel-accent-top rounded-2xl p-5 md:p-6">
             <div className="flex items-end justify-between gap-4 border-b border-white/8 pb-4">
               <div>
-                <p className="font-display text-[11px] tracking-[0.24em] text-[#f5c86a] uppercase">Team Management</p>
+                <p className="section-kicker">Matchday Setup</p>
                 <h2 className="font-display mt-2 text-3xl font-700 uppercase text-[#f3f6f8]">Starting XI</h2>
                 <p className="mt-1 text-sm text-[#98a6b3]">{formation.name} · {starters.length} starters selected</p>
               </div>
-              <button className="btn-secondary px-4 py-2 text-[12px]" onClick={() => router.push("/dashboard/lineup")}>Edit lineup</button>
+              <button className="btn-secondary px-4 py-2.5 text-[12px]" onClick={() => router.push("/dashboard/lineup")}>Edit lineup</button>
             </div>
 
             <div className="mt-5 pitch-wrap">
@@ -396,14 +424,14 @@ export default function DashboardPage() {
           </section>
 
           {/* Squad overview / list */}
-          <section className="panel rounded-xl p-5 md:p-6" id="squad-section">
+          <section className="panel panel-accent-top rounded-2xl p-5 md:p-6" id="squad-section">
             <div className="flex items-end justify-between gap-4 border-b border-white/8 pb-4">
               <div>
-                <p className="font-display text-[11px] tracking-[0.24em] text-[#f5c86a] uppercase">Squad Overview</p>
-                <h2 className="font-display mt-2 text-3xl font-700 uppercase text-[#f3f6f8]">Full roster</h2>
+                <p className="section-kicker">Squad Overview</p>
+                <h2 className="font-display mt-2 text-3xl font-700 uppercase text-[#f3f6f8]">Full Roster</h2>
                 <p className="mt-1 text-sm text-[#98a6b3]">{players.length} players · {bench.length} on bench</p>
               </div>
-              <button className="btn-secondary px-4 py-2 text-[12px]" onClick={() => router.push("/dashboard/transfers")}>Open market</button>
+              <button className="btn-secondary px-4 py-2.5 text-[12px]" onClick={() => router.push("/dashboard/transfers")}>Open market</button>
             </div>
 
             <div className="mt-4 space-y-2 max-h-[640px] overflow-auto pr-1">
@@ -460,9 +488,9 @@ export default function DashboardPage() {
 
 function StatCard({ label, value, sub, accent }: { label: string; value: string; sub: string; accent?: boolean }) {
   return (
-    <div className="metric-card">
+    <div className="metric-card rounded-2xl">
       <p className="metric-label">{label}</p>
-      <p className={`metric-value ${accent ? "text-[#f5c86a]" : ""}`}>{value}</p>
+      <p className={`metric-value ${accent ? "text-[#f5c86a]" : ""}`} style={{ fontSize: "2.1rem" }}>{value}</p>
       <p className="metric-sub">{sub}</p>
     </div>
   );
@@ -470,13 +498,13 @@ function StatCard({ label, value, sub, accent }: { label: string; value: string;
 
 function QuickAction({ title, desc, onClick, icon }: { title: string; desc: string; onClick: () => void; icon: string }) {
   return (
-    <button onClick={onClick} className="panel group rounded-xl p-5 text-left transition hover:-translate-y-0.5 hover:border-[#f5c86a]/25">
+    <button onClick={onClick} className="panel group rounded-2xl p-5 text-left transition-all hover:-translate-y-1 hover:border-[#f5c86a]/28 hover:shadow-[0_18px_40px_rgba(0,0,0,0.28)]">
       <div className="flex items-start justify-between gap-3">
-        <div className="flex h-10 w-10 items-center justify-center rounded-lg border border-white/10 bg-white/[0.04] font-display text-lg text-[#d7e1ea]">{icon}</div>
+        <div className="flex h-11 w-11 items-center justify-center rounded-xl border border-white/10 bg-[linear-gradient(180deg,rgba(255,255,255,0.06),rgba(255,255,255,0.02))] font-display text-lg text-[#f0d78a] shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]">{icon}</div>
         <span className="font-display text-[10px] tracking-[0.16em] text-[#7f8c98] uppercase group-hover:text-[#f5c86a]">Open →</span>
       </div>
-      <p className="font-display mt-4 text-xl font-700 uppercase tracking-[0.02em] text-[#f3f6f8]">{title}</p>
-      <p className="mt-2 text-sm leading-6 text-[#95a3af]">{desc}</p>
+      <p className="font-display mt-5 text-[1.45rem] font-700 uppercase tracking-[0.02em] text-[#f3f6f8] leading-none">{title}</p>
+      <p className="mt-3 text-sm leading-6 text-[#95a3af]">{desc}</p>
     </button>
   );
 }

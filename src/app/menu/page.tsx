@@ -143,13 +143,17 @@ export default function MenuPage() {
         </header>
 
         <div className="grid flex-1 gap-8 py-8 lg:grid-cols-[minmax(0,1.0fr)_minmax(0,1.0fr)] lg:items-start lg:py-10">
-          <div className="flex flex-col justify-center lg:pt-6">
-            <p className="page-kicker">Manager Headquarters</p>
-            <h1 className="font-display mt-5 max-w-4xl text-5xl font-700 uppercase leading-[0.86] tracking-[0.01em] text-[#f3f6f8] sm:text-7xl md:text-[5.6rem]">
+          <div className="flex flex-col justify-center lg:pt-4">
+            <div className="flex items-center gap-3 mb-6">
+              <span className="broadcast-strip"><span className="inline-block h-1.5 w-1.5 rounded-full bg-[#7ee6c3]" /> Manager Headquarters</span>
+              <span className="chip chip-muted">Live Career Mode</span>
+            </div>
+            <h1 className="font-display max-w-4xl text-5xl font-700 uppercase leading-[0.84] tracking-[0.01em] text-[#f3f6f8] sm:text-7xl md:text-[6rem] xl:text-[6.8rem]">
               Build your
-              <span className="block text-[#f5c86a]">football dynasty</span>
+              <span className="block text-[#f5c86a]">football</span>
+              <span className="block text-[#f3f6f8]">dynasty</span>
             </h1>
-            <p className="mt-7 max-w-xl text-[15px] leading-8 text-[#98a6b3]">
+            <p className="mt-7 max-w-xl text-[15px] leading-8 text-[#98a6b3] md:text-lg">
               Take control of your club, shape your tactics, work the transfer market, scout hidden talent, and compete against real managers in a living league.
             </p>
 
@@ -167,19 +171,20 @@ export default function MenuPage() {
             </div>
 
             {club ? (
-              <div className="mt-10 panel rounded-2xl p-6 max-w-2xl">
+              <div className="mt-10 panel panel-accent-top rounded-2xl p-6 max-w-2xl overflow-hidden" style={{ background: `linear-gradient(135deg, ${club.primaryColor}18 0%, rgba(255,255,255,0.02) 45%, rgba(0,0,0,0.1) 100%)` }}>
                 <div className="flex flex-col gap-5 sm:flex-row sm:items-center">
-                  <div className="shrink-0">
+                  <div className="shrink-0 rounded-xl border border-white/10 bg-black/20 p-2">
                     <ClubBadge abbreviation={club.abbreviation} primaryColor={club.primaryColor} secondaryColor={club.secondaryColor} accentColor={club.accentColor} shape={club.badgeShape} size="lg" />
                   </div>
                   <div className="min-w-0 flex-1">
                     <p className="stat-label">Current club</p>
-                    <p className="font-display mt-2 text-3xl font-700 uppercase tracking-[0.02em] text-[#f3f6f8]">{club.name}</p>
+                    <p className="font-display mt-2 text-3xl md:text-4xl font-700 uppercase tracking-[0.02em] text-[#f3f6f8]">{club.name}</p>
                     <p className="mt-2 text-sm text-[#98a6b3]">{club.serverName} <span className="text-white/20">•</span> Manager: <span className="text-[#eef3f7]">{name}</span></p>
-                  </div>
-                  <div className="flex gap-2 sm:flex-col">
-                    <span className="chip chip-green">Active</span>
-                    <span className="chip chip-gold">{club.abbreviation}</span>
+                    <div className="mt-4 flex flex-wrap gap-2">
+                      <span className="chip chip-green">Active career</span>
+                      <span className="chip chip-gold">{club.abbreviation}</span>
+                      <span className="chip chip-muted">{club.serverName}</span>
+                    </div>
                   </div>
                 </div>
               </div>
