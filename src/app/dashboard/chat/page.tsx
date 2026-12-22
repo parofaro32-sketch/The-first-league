@@ -216,8 +216,8 @@ export default function ChatPage() {
         {notice && <div className="mt-4 rounded-lg border border-white/10 bg-white/[0.04] px-4 py-3 text-sm text-[#dce5ee]">{notice}</div>}
         {error && <div className="mt-4 rounded-lg border border-[#ff6f6a]/25 bg-[#ff6f6a]/[0.06] px-4 py-3 text-sm text-[#ffbfba]">{error}</div>}
 
-        <div className="mt-6 grid gap-6 xl:grid-cols-[minmax(0,1fr)_300px]">
-          <div className="panel rounded-xl overflow-hidden flex flex-col min-h-[68vh]">
+        <div className="mt-6 grid gap-6 xl:grid-cols-[minmax(0,1fr)_320px]">
+          <div className="panel panel-accent-top rounded-2xl overflow-hidden flex flex-col min-h-[68vh]">
             <div className="flex items-center justify-between gap-3 border-b border-white/8 px-5 py-4 bg-white/[0.02]">
               <div>
                 <p className="font-display text-sm font-700 uppercase tracking-[0.08em] text-[#f3f6f8]">{serverName || "League chat"}</p>
@@ -302,8 +302,8 @@ export default function ChatPage() {
           </div>
 
           <div className="space-y-4">
-            <div className="panel rounded-xl p-5">
-              <p className="font-display text-[11px] tracking-[0.22em] text-[#f5c86a] uppercase">Room rules</p>
+            <div className="panel rounded-2xl p-5">
+              <p className="section-kicker">Room rules</p>
               <ul className="mt-4 space-y-3 text-sm leading-6 text-[#b7c4ce]">
                 <li>• Chat is visible only to managers in this server.</li>
                 <li>• Your name and club are verified automatically.</li>
@@ -311,8 +311,8 @@ export default function ChatPage() {
                 <li>• Use Report on abusive messages.</li>
               </ul>
             </div>
-            <div className="panel rounded-xl p-5">
-              <p className="font-display text-[11px] tracking-[0.22em] text-[#8d99a6] uppercase">Tips</p>
+            <div className="panel rounded-2xl p-5">
+              <p className="section-kicker" style={{ color: "#9aa7b3" }}>Tips</p>
               <p className="mt-3 text-sm leading-6 text-[#b7c4ce]">Use chat to negotiate transfers, announce listings, or talk matchups. For transfer offers, use the Transfer Market so deals are atomic and secure.</p>
               <button className="btn-secondary mt-4 px-4 py-2.5 text-[12px]" onClick={() => router.push("/dashboard/transfers")}>Open transfer market</button>
             </div>

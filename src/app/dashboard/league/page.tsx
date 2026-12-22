@@ -119,13 +119,13 @@ export default function LeaguePage() {
           <div className="mt-10 panel rounded-2xl p-10 text-center"><div className="spinner mx-auto" /><p className="font-display mt-5 text-[12px] tracking-[0.24em] text-[#8d99a6] uppercase">Loading league table</p></div>
         ) : (
           <div className="mt-6 grid gap-6 xl:grid-cols-[minmax(0,1.8fr)_minmax(320px,0.8fr)]">
-            <section className="panel rounded-xl overflow-hidden">
-              <div className="border-b border-white/8 px-5 py-4 flex items-center justify-between gap-4">
+            <section className="panel panel-accent-top rounded-2xl overflow-hidden">
+              <div className="border-b border-white/8 px-5 py-5 flex items-center justify-between gap-4 bg-[linear-gradient(180deg,rgba(245,200,106,0.05),transparent)]">
                 <div>
-                  <p className="font-display text-[11px] tracking-[0.2em] text-[#8d99a6] uppercase">Standings</p>
-                  <p className="mt-1 text-sm text-[#98a6b3]">Sorted by points, goal difference, goals for, then club name.</p>
+                  <p className="section-kicker">Standings</p>
+                  <p className="mt-2 text-sm text-[#98a6b3]">Sorted by points, goal difference, goals for, then club name.</p>
                 </div>
-                <span className="text-[11px] tracking-[0.12em] text-[#8d99a6] uppercase">{standings.length} clubs</span>
+                <span className="chip chip-muted">{standings.length} clubs</span>
               </div>
               <div className="overflow-auto">
                 <table className="w-full min-w-[860px] text-left text-sm">
@@ -148,7 +148,7 @@ export default function LeaguePage() {
                     {standings.map((row) => (
                       <tr key={row.clubId} className={`border-b border-white/6 transition-colors hover:bg-white/[0.02] ${row.isMine ? "bg-[#f5c86a]/[0.06]" : ""}`}>
                         <td className="px-4 py-3">
-                          <span className={`inline-flex h-7 w-7 items-center justify-center rounded-md font-display text-sm font-700 ${row.position <= 3 ? "bg-[#f5c86a]/15 text-[#f5c86a]" : "text-[#c9d4de]"}`}>{row.position}</span>
+                          <span className={`inline-flex h-8 w-8 items-center justify-center rounded-md font-display text-sm font-700 ${row.position === 1 ? "bg-[#f5c86a] text-[#14110a]" : row.position <= 3 ? "bg-[#f5c86a]/15 text-[#f5c86a] border border-[#f5c86a]/20" : "text-[#c9d4de]"}`}>{row.position}</span>
                         </td>
                         <td className="px-4 py-3">
                           <div className="flex items-center gap-3">
@@ -176,7 +176,7 @@ export default function LeaguePage() {
             </section>
 
             <div className="space-y-6">
-              <section className="panel rounded-xl p-5">
+              <section className="panel rounded-2xl p-5">
                 <p className="font-display text-[11px] tracking-[0.2em] text-[#8d99a6] uppercase">Recent results</p>
                 {recentMatches.length === 0 ? (
                   <p className="mt-4 text-sm leading-7 text-[#98a6b3]">No matches played yet. The season is in preseason.</p>
@@ -197,7 +197,7 @@ export default function LeaguePage() {
                 )}
               </section>
 
-              <section className="panel rounded-xl p-5">
+              <section className="panel rounded-2xl p-5">
                 <p className="font-display text-[11px] tracking-[0.2em] text-[#8d99a6] uppercase">Upcoming fixtures</p>
                 {nextMatches.length === 0 ? (
                   <p className="mt-4 text-sm leading-7 text-[#98a6b3]">No scheduled fixtures.</p>

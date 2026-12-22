@@ -483,25 +483,36 @@ export default function TransfersPage() {
           </div>
         )}
 
-        <div className="mt-6 flex flex-wrap gap-2 border-b border-white/10 pb-4">
-          {([
-            ["market", "Market"],
-            ["incoming", `Incoming offers (${incoming.length})`],
-            ["outgoing", `My offers (${outgoing.length})`],
-            ["history", "History"],
-          ] as const).map(([k, label]) => (
-            <button key={k} onClick={() => setTab(k)} className={`px-4 py-2 font-display text-[11px] font-700 tracking-[0.14em] uppercase ${tab === k ? "bg-[#f5c86a] text-[#14110a]" : "border border-white/10 bg-white/[0.03] text-[#aab6c1] hover:text-white"}`}>
-              {label}
-            </button>
-          ))}
-          <div className="ml-auto">
-            <button className="btn-secondary px-4 py-2 text-[12px]" onClick={() => { void load({ silent: hasLoadedRef.current }); }}>Refresh</button>
+        <div className="mt-6 flex flex-wrap items-center gap-3 border-b border-white/10 pb-5">
+          <div className="tab-bar !border-b-0 !pb-0">
+            {([
+              ["market", "Market Board"],
+              ["incoming", `Incoming (${incoming.length})`],
+              ["outgoing", `My Offers (${outgoing.length})`],
+              ["history", "History"],
+            ] as const).map(([k, label]) => (
+              <button key={k} onClick={() => setTab(k)} className={`tab-btn ${tab === k ? "tab-btn-active" : ""}`}>
+                {label}
+              </button>
+            ))}
+          </div>
+          <div className="ml-auto flex items-center gap-3">
+            <span className="chip chip-muted hidden sm:inline-flex">{serverName}</span>
+            <button className="btn-secondary px-4 py-2.5 text-[12px]" onClick={() => { void load({ silent: hasLoadedRef.current }); }}>Refresh</button>
           </div>
         </div>
 
         {tab === "market" && (
           <section className="mt-6">
-            <div className="panel p-4">
+            <div className="arena-card rounded-2xl p-5 md:p-6">
+              <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between mb-5">
+                <div>
+                  <p className="section-kicker">Live Market Board</p>
+                  <h2 className="font-display mt-2 text-3xl font-700 uppercase text-[#f3f6f8]">Available Players</h2>
+                  <p className="mt-2 text-sm text-[#98a6b3]">Scout the market, make offers, and close deals with real managers.</p>
+                </div>
+                <button className="btn-primary px-5 py-3 text-[13px]" onClick={openListModal}>+ List a player</button>
+              </div>
               <div className="grid gap-3 md:grid-cols-[1fr_160px_180px_auto]">
                 <input className="input-field" placeholder="Search player or club..." value={q} onChange={(e) => setQ(e.target.value)} />
                 <select className="input-field" value={pos} onChange={(e) => setPos(e.target.value)}>
@@ -516,15 +527,15 @@ export default function TransfersPage() {
                   <option value="name_asc">Name</option>
                   <option value="newest">Newest listed</option>
                 </select>
-                <div className="flex gap-2">
-                  <button className="btn-primary px-5 py-3 text-[13px]" onClick={() => { void load({ silent: hasLoadedRef.current }); }}>Apply</button>
-                  <button className="btn-secondary px-5 py-3 text-[13px]" onClick={openListModal}>List a player</button>
-                </div>
+                <button className="btn-secondary px-5 py-3 text-[13px]" onClick={() => { void load({ silent: hasLoadedRef.current }); }}>Apply filters</button>
               </div>
             </div>
 
             {listings.length === 0 ? (
-              <div className="panel mt-5 p-8 text-center text-[#98a6b3]">No players are listed on the transfer market in this server yet.</div>
+              <div className="empty-state mt-6">
+                <p className="empty-state-title">No listings yet</p>
+                <p className="empty-state-text">No players are listed on the transfer market in this server yet. Be the first to list a player.</p>
+              </div>
             ) : (
               <div className="mt-5 grid gap-4 md:grid-cols-2 xl:grid-cols-3">
                 {listings.map((l) => {
@@ -579,9 +590,17 @@ export default function TransfersPage() {
         )}
 
         {tab === "incoming" && (
-          <section className="mt-6 space-y-4">
-            {incoming.length === 0 ? <div className="panel p-8 text-center text-[#98a6b3]">No incoming offers.</div> : incoming.map((o) => (
-              <div key={o.id} className="panel p-5">
+          <section className="mt-6">
+            <div className="board-header">
+              <div>
+                <p className="section-kicker">Deal Desk</p>
+                <h2 className="board-title mt-2">Incoming Offers</h2>
+              </div>
+              <span className="chip chip-muted">{incoming.length} offers</span>
+            </div>
+            <div className="space-y-4">
+            {incoming.length === 0 ? <div className="empty-state"><p className="empty-state-title">No incoming offers</p><p className="empty-state-text">When another manager bids for your listed players, offers will appear here.</p></div> : incoming.map((o) => (
+              <div key={o.id} className="panel rounded-2xl p-5">
                 <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
                   <div>
                     <div className="flex flex-wrap items-center gap-2">
@@ -612,13 +631,22 @@ export default function TransfersPage() {
                 </div>
               </div>
             ))}
+            </div>
           </section>
         )}
 
         {tab === "outgoing" && (
-          <section className="mt-6 space-y-4">
-            {outgoing.length === 0 ? <div className="panel p-8 text-center text-[#98a6b3]">You haven't made any offers yet.</div> : outgoing.map((o) => (
-              <div key={o.id} className="panel p-5">
+          <section className="mt-6">
+            <div className="board-header">
+              <div>
+                <p className="section-kicker">Deal Desk</p>
+                <h2 className="board-title mt-2">My Offers</h2>
+              </div>
+              <span className="chip chip-muted">{outgoing.length} offers</span>
+            </div>
+            <div className="space-y-4">
+            {outgoing.length === 0 ? <div className="empty-state"><p className="empty-state-title">No offers yet</p><p className="empty-state-text">Offers you make on other clubs&apos; players will appear here so you can track and negotiate.</p></div> : outgoing.map((o) => (
+              <div key={o.id} className="panel rounded-2xl p-5">
                 <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
                   <div>
                     <div className="flex flex-wrap items-center gap-2">
@@ -662,12 +690,20 @@ export default function TransfersPage() {
                 </div>
               </div>
             ))}
+            </div>
           </section>
         )}
 
         {tab === "history" && (
           <section className="mt-6">
-            {history.length === 0 ? <div className="panel p-8 text-center text-[#98a6b3]">No transfers completed yet in this server.</div> : (
+            <div className="board-header">
+              <div>
+                <p className="section-kicker">Transfer Record</p>
+                <h2 className="board-title mt-2">Completed Deals</h2>
+              </div>
+              <span className="chip chip-muted">{history.length} transfers</span>
+            </div>
+            {history.length === 0 ? <div className="empty-state"><p className="empty-state-title">No completed transfers</p><p className="empty-state-text">Completed deals in this server will be recorded here.</p></div> : (
               <div className="panel overflow-auto">
                 <table className="w-full min-w-[720px] text-left text-sm">
                   <thead>

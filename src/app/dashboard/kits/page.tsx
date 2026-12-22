@@ -90,7 +90,7 @@ function Kit3D({ kit, club, selected }: { kit: Kit; club: Club; selected: boolea
   const sleeveAccent = kit.sleeveTrim === "cuff" ? kit.accentColor : kit.sleeveTrim === "striped" ? kit.secondaryColor : kit.sleeveTrim === "contrast" ? kit.accentColor : "transparent";
 
   return (
-    <div className={`panel rounded-xl p-5 ${selected ? "border-[#f5c86a]/40 shadow-[0_0_0_1px_rgba(245,200,106,0.18)]" : ""}`}>
+    <div className={`panel panel-accent-top rounded-2xl p-5 overflow-hidden ${selected ? "border-[#f5c86a]/40 shadow-[0_0_0_1px_rgba(245,200,106,0.18),0_24px_60px_rgba(0,0,0,0.32)]" : ""}`} style={{ background: "linear-gradient(180deg, rgba(245,200,106,0.05) 0%, rgba(255,255,255,0.015) 24%, rgba(0,0,0,0.08) 100%), #121920" }}>
       <div className="flex items-start justify-between gap-3">
         <div>
           <p className="font-display text-[11px] tracking-[0.2em] text-[#8d99a6] uppercase">{kitLabel(kit.type)} Kit</p>
@@ -101,8 +101,8 @@ function Kit3D({ kit, club, selected }: { kit: Kit; club: Club; selected: boolea
       </div>
 
       <div
-        className="mt-5 relative mx-auto flex h-[420px] w-full max-w-[420px] items-center justify-center select-none"
-        style={{ perspective: "1100px", cursor: dragging ? "grabbing" : "grab" }}
+        className="mt-5 relative mx-auto flex h-[440px] w-full max-w-[420px] items-center justify-center select-none rounded-xl"
+        style={{ perspective: "1100px", cursor: dragging ? "grabbing" : "grab", background: "radial-gradient(ellipse 70% 50% at 50% 20%, rgba(245,200,106,0.08), transparent 60%), radial-gradient(ellipse 60% 40% at 50% 100%, rgba(255,255,255,0.04), transparent 70%)" }}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
@@ -258,19 +258,28 @@ export default function KitsPage() {
         {loading ? (
           <div className="mt-10 panel rounded-2xl p-10 text-center"><div className="spinner mx-auto" /><p className="font-display mt-5 text-[12px] tracking-[0.24em] text-[#8d99a6] uppercase">Loading kits</p></div>
         ) : (
-          <div className="mt-6 grid gap-6 xl:grid-cols-3">
-            {kits.map((kit) => (
-              <div key={kit.id} className="space-y-4">
-                <Kit3D kit={kit} club={club!} selected={activeType === kit.type} />
-                <button
-                  className={activeType === kit.type ? "btn-secondary w-full px-5 py-3 text-[13px]" : "btn-primary w-full px-5 py-3 text-[13px]"}
-                  disabled={busy === kit.type || activeType === kit.type}
-                  onClick={() => selectKit(kit.type)}
-                >
-                  {activeType === kit.type ? "Active kit" : busy === kit.type ? "Saving..." : `Select ${kitLabel(kit.type)} kit`}
-                </button>
+          <div className="mt-6">
+            <div className="board-header">
+              <div>
+                <p className="section-kicker">Season Wardrobe</p>
+                <h2 className="board-title mt-2">Match Kits</h2>
               </div>
-            ))}
+              <span className="chip chip-gold">2026/27 Collection</span>
+            </div>
+            <div className="grid gap-6 xl:grid-cols-3">
+              {kits.map((kit) => (
+                <div key={kit.id} className="space-y-4">
+                  <Kit3D kit={kit} club={club!} selected={activeType === kit.type} />
+                  <button
+                    className={activeType === kit.type ? "btn-secondary w-full px-5 py-3 text-[13px]" : "btn-primary w-full px-5 py-3 text-[13px]"}
+                    disabled={busy === kit.type || activeType === kit.type}
+                    onClick={() => selectKit(kit.type)}
+                  >
+                    {activeType === kit.type ? "Active kit" : busy === kit.type ? "Saving..." : `Select ${kitLabel(kit.type)} kit`}
+                  </button>
+                </div>
+              ))}
+            </div>
           </div>
         )}
       </div>

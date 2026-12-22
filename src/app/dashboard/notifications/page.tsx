@@ -21,6 +21,15 @@ function fmtDate(iso: string) {
 function typeLabel(type: string) {
   return type.replace(/_/g, " ");
 }
+function typeIcon(type: string) {
+  const t = type.toLowerCase();
+  if (t.includes("transfer") || t.includes("offer")) return "⇄";
+  if (t.includes("contract") || t.includes("sign")) return "✎";
+  if (t.includes("scout")) return "⌕";
+  if (t.includes("chat") || t.includes("message")) return "◬";
+  if (t.includes("match") || t.includes("league")) return "◈";
+  return "●";
+}
 
 export default function NotificationsPage() {
   const router = useRouter();
@@ -101,12 +110,16 @@ export default function NotificationsPage() {
         {loading ? (
           <div className="mt-10 panel rounded-2xl p-10 text-center"><div className="spinner mx-auto" /><p className="font-display mt-5 text-[12px] tracking-[0.24em] text-[#8d99a6] uppercase">Loading notifications</p></div>
         ) : items.length === 0 ? (
-          <div className="mt-8 panel rounded-xl p-10 text-center">
+          <div className="mt-8 panel rounded-2xl p-10 text-center">
             <p className="font-display text-2xl font-700 uppercase text-[#f3f6f8]">All caught up</p>
             <p className="mt-3 text-sm text-[#98a6b3]">New transfer, scouting and contract events will appear here.</p>
           </div>
         ) : (
           <div className="mt-6 space-y-3">
+            <div className="flex items-center justify-between gap-3 mb-2">
+              <p className="section-kicker">Club Feed</p>
+              <span className="text-[11px] text-[#8d99a6]">{items.length} total</span>
+            </div>
             {items.map((n) => {
               const hasLink = typeof n?.data?.href === "string" && n.data.href.startsWith("/");
               return (
@@ -117,7 +130,9 @@ export default function NotificationsPage() {
                 >
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div className="flex items-start gap-3">
-                      <span className={`mt-1 inline-block h-2.5 w-2.5 flex-none rounded-full ${n.read ? "bg-white/20" : "bg-[#f5c86a]"}`} />
+                      <div className={`mt-0.5 flex h-10 w-10 flex-none items-center justify-center rounded-xl border ${n.read ? "border-white/10 bg-white/[0.03] text-[#9aa7b3]" : "border-[#f5c86a]/20 bg-[#f5c86a]/10 text-[#f5c86a]"}`}>
+                        <span className="font-display text-base">{typeIcon(n.type)}</span>
+                      </div>
                       <div>
                         <div className="flex flex-wrap items-center gap-2">
                           <p className="font-display text-lg font-700 uppercase tracking-[0.01em] text-[#f3f6f8]">{n.title}</p>

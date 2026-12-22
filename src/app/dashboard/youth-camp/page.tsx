@@ -154,7 +154,7 @@ export default function YouthCampPage() {
         )}
         {error && <div className="mt-5 rounded-lg border border-[#ff6f6a]/25 bg-[#ff6f6a]/[0.06] px-4 py-3 text-sm text-[#ffbfba]">{error}</div>}
 
-        <div className="mt-6 panel rounded-xl p-4">
+        <div className="mt-6 panel rounded-2xl p-4">
           <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-5">
             <input className="input-field xl:col-span-2" placeholder="Search player or nationality..." value={q} onChange={(e) => setQ(e.target.value)} />
             <select className="input-field" value={pos} onChange={(e) => setPos(e.target.value)}>

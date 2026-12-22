@@ -68,7 +68,7 @@ export default function SettingsPage() {
         {notice && <div className="mt-5 rounded-lg border border-[#ff6f6a]/25 bg-[#ff6f6a]/[0.06] px-4 py-3 text-sm text-[#ffbfba]">{notice}</div>}
 
         <div className="mt-6 grid gap-6 lg:grid-cols-2">
-          <section className="panel rounded-xl p-6">
+          <section className="panel rounded-2xl p-6">
             <p className="font-display text-[11px] tracking-[0.2em] text-[#8d99a6] uppercase">Manager profile</p>
             {loading ? <p className="mt-4 text-[#98a6b3]">Loading...</p> : (
               <div className="mt-4 space-y-4">
@@ -88,7 +88,7 @@ export default function SettingsPage() {
             )}
           </section>
 
-          <section className="panel rounded-xl p-6">
+          <section className="panel rounded-2xl p-6">
             <p className="font-display text-[11px] tracking-[0.2em] text-[#8d99a6] uppercase">Club connection</p>
             {loading ? <p className="mt-4 text-[#98a6b3]">Loading...</p> : (
               <div className="mt-4 space-y-4">
@@ -112,7 +112,7 @@ export default function SettingsPage() {
           </section>
         </div>
 
-        <section className="mt-6 panel rounded-xl p-6">
+        <section className="mt-6 panel rounded-2xl p-6">
           <p className="font-display text-[11px] tracking-[0.2em] text-[#8d99a6] uppercase">Session</p>
           <p className="mt-3 text-sm leading-7 text-[#98a6b3]">Sign out of this device. Your account, club, squad, budget, and history remain saved.</p>
           <div className="mt-5">

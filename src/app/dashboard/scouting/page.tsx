@@ -126,16 +126,19 @@ function ScoutingContent() {
         {loading ? (
           <div className="mt-10 panel rounded-2xl p-10 text-center"><div className="spinner mx-auto" /><p className="font-display mt-5 text-[12px] tracking-[0.24em] text-[#8d99a6] uppercase">Loading scouting reports</p></div>
         ) : jobs.length === 0 ? (
-          <div className="mt-8 panel rounded-xl p-10 text-center">
+          <div className="mt-8 panel rounded-2xl p-10 text-center">
             <p className="font-display text-2xl font-700 uppercase text-[#f3f6f8]">No scouting reports yet</p>
             <p className="mt-3 text-sm text-[#98a6b3]">Visit the Free Agents market and request a scouting report on a player.</p>
             <button className="btn-primary mt-6 px-5 py-3 text-[13px]" onClick={() => router.push("/dashboard/free-agents")}>Open free agents</button>
           </div>
         ) : (
           <div className="mt-6 grid gap-6 xl:grid-cols-[420px_minmax(0,1fr)]">
-            <div className="panel rounded-xl p-4">
+            <div className="panel rounded-2xl p-4">
               <div className="flex items-center justify-between gap-3 border-b border-white/8 pb-4">
-                <p className="font-display text-[11px] tracking-[0.22em] text-[#8d99a6] uppercase">Requests</p>
+                <div>
+                  <p className="section-kicker">Reports</p>
+                  <p className="mt-2 text-sm text-[#98a6b3]">Select a request to view details.</p>
+                </div>
                 <button className="btn-secondary px-3 py-2 text-[11px]" onClick={() => void load()}>Refresh</button>
               </div>
               <div className="mt-3 space-y-2 max-h-[70vh] overflow-auto pr-1">
@@ -166,7 +169,7 @@ function ScoutingContent() {
               </div>
             </div>
 
-            <div className="panel rounded-xl p-5 md:p-6">
+            <div className="panel panel-accent-top rounded-2xl p-5 md:p-6">
               {!selectedJob ? (
                 <div className="text-[#98a6b3]">Select a scouting request.</div>
               ) : selectedJob.status === "PENDING" ? (
