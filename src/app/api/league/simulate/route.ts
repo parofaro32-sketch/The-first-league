@@ -6,7 +6,7 @@ import { getCurrentUser } from "@/lib/session";
 import { logger } from "@/lib/logger";
 import { simulateNextMatchweek } from "@/lib/league";
 
-export async function POST() {
+export async function POST(request: Request) {
   try {
     await ensureBootstrapped();
     await ensureGameFeatures().catch(() => {});
@@ -19,9 +19,11 @@ export async function POST() {
     });
     if (!ownership) return NextResponse.json({ error: "NO_CLUB" }, { status: 400 });
 
-    const result = await simulateNextMatchweek(ownership.club.serverId);
+    const body = await request.json().catch(() => ({} as any));
+    const finishLive = body?.finishLive === true;
+    const result = await simulateNextMatchweek(ownership.club.serverId, { finishLive });
     if (!result.ok) return NextResponse.json({ error: result.error || "Simulation failed." }, { status: 400 });
-    return NextResponse.json({ ok: true, played: result.played });
+    return NextResponse.json(result);
   } catch (error) {
     logger.error("api.league.simulate: failed", error);
     return NextResponse.json({ error: "Failed to simulate matchweek." }, { status: 500 });

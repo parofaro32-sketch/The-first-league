@@ -191,6 +191,14 @@ export default function KitsPage() {
   const [busy, setBusy] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
+  function kitBackupKey(clubId: string) { return `pd.v1.kits.active.${clubId}`; }
+  function readKitBackup(clubId: string): string | null {
+    try { const v = localStorage.getItem(kitBackupKey(clubId)); return v === "HOME" || v === "AWAY" || v === "THIRD" ? v : null; } catch { return null; }
+  }
+  function writeKitBackup(clubId: string, type: string) {
+    try { localStorage.setItem(kitBackupKey(clubId), type); } catch {}
+  }
+
   const load = useCallback(async () => {
     setError(null);
     try {
@@ -200,10 +208,24 @@ export default function KitsPage() {
         if (json.error === "NO_CLUB") { router.push("/servers"); return; }
         throw new Error(json.error || "Failed to load kits.");
       }
+      const clubId = json.club?.id as string | undefined;
+      let active = (json.activeType as string) || "HOME";
+      const local = clubId ? readKitBackup(clubId) : null;
+      if (clubId && local && local !== active) {
+        // Best-effort reconcile: local selection was saved by this user but DB may have reset.
+        try {
+          const rr = await fetch("/api/kits", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ activeType: local }) });
+          if (rr.ok) active = local;
+        } catch {
+          // keep server value; local will be re-applied on next attempt
+        }
+      }
+      if (clubId && active) writeKitBackup(clubId, active);
       setKits(json.kits || []);
       setClub(json.club || null);
-      setActiveType(json.activeType || "HOME");
+      setActiveType(active);
     } catch (e: any) {
+      // Offline/fallback: try to show local selection hint if club known from previous render
       setError(e.message || "Failed to load kits.");
     } finally {
       setLoading(false);
@@ -220,6 +242,7 @@ export default function KitsPage() {
       const json = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(json.error || "Failed to save kit selection.");
       setActiveType(type);
+      if (club?.id) writeKitBackup(club.id, type);
       setNotice(`${kitLabel(type)} kit selected as your active season kit.`);
     } catch (e: any) {
       setNotice(e.message || "Failed to save kit selection.");

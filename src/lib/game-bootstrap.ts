@@ -279,6 +279,18 @@ const YOUTH_FIRST = ['Leo','Milan','Noah','Oscar','Hugo','Finn','Aron','Luca','E
 const YOUTH_LAST = ['Sato','Novak','Mendes','Keller','Rossi','Silva','Berg','Lind','Moreau','Costa','Varga','Petrov','Haddad','Nielsen','Bauer','Marin','Ilic','Khan','Dubois','Santos','Weber','Stein','Ramos','Okafor','Jensen','Cerny','Moro','Diallo','Popov','Arslan','Tanaka','Fischer','Ortiz','Lopes','Kowalski','Demir','Meyer','Kovac','Sousa','Navarro'];
 const YOUTH_NATIONS = ['England','Spain','France','Germany','Italy','Portugal','Netherlands','Belgium','Sweden','Norway','Denmark','Croatia','Serbia','Poland','Czechia','Turkey','Morocco','Senegal','Nigeria','Brazil','Argentina','Japan','USA','Mexico','Colombia'];
 
+function youthOvrForAge(rng: () => number, age: number): number {
+  // Youth prospects: mostly solid prospects, a few standout gems. Not ready-made superstars.
+  const baseMin = age <= 15 ? 56 : age === 16 ? 58 : age === 17 ? 60 : age === 18 ? 62 : 64;
+  const baseMax = age <= 15 ? 66 : age === 16 ? 68 : age === 17 ? 71 : age === 18 ? 74 : 76;
+  let ovr = int(rng, baseMin, baseMax);
+  // rare gem (small chance)
+  const roll = rng();
+  if (roll > 0.965) ovr += int(rng, 3, 5);
+  else if (roll > 0.90) ovr += int(rng, 1, 3);
+  return Math.max(55, Math.min(80, ovr));
+}
+
 export async function ensureYouthCamp(): Promise<void> {
   let season = await db.youthCampSeason.findFirst({ where: { status: 'UPCOMING' }, orderBy: { createdAt: 'desc' } });
   if (!season) {
@@ -291,10 +303,51 @@ export async function ensureYouthCamp(): Promise<void> {
       },
     });
   }
-  const existing = await db.youthCampPlayer.count({ where: { seasonId: season.id } });
-  if (existing > 0) return; // already seeded; do not duplicate
+  const existingPlayers = await db.youthCampPlayer.findMany({
+    where: { seasonId: season.id },
+    select: { id: true, ovr: true, potential: true, age: true, mainPosition: true, pace: true, shooting: true, passing: true, dribbling: true, defending: true, physical: true, goalkeeping: true },
+  });
+  if (existingPlayers.length > 0) {
+    // One-time safety rebalance for previously overpowered youth camp generation (73-90).
+    // Only applies to the UPCOMING season and only when the pool is clearly in the old OP range.
+    const avgOvr = existingPlayers.reduce((s, p) => s + p.ovr, 0) / existingPlayers.length;
+    const maxOvr = existingPlayers.reduce((m, p) => Math.max(m, p.ovr), 0);
+    if (season.status === 'UPCOMING' && (avgOvr >= 78 || maxOvr >= 87)) {
+      const rng = mulberry32(hashSeed(`youth-camp-rebalance-${season.id}-v2`));
+      const updates = existingPlayers.map((p) => {
+        const target = youthOvrForAge(rng, p.age);
+        // Blend toward target but keep relative identity a bit; hard-cap at 80.
+        const newOvr = Math.max(55, Math.min(80, Math.round((p.ovr * 0.25) + (target * 0.75))));
+        const newPotential = Math.max(newOvr + 4, Math.min(90, Math.round((p.potential * 0.35) + ((newOvr + int(rng, 6, 14)) * 0.65))));
+        const delta = newOvr - p.ovr;
+        const clampAttr = (v: number) => Math.max(20, Math.min(92, v));
+        const gk = (p.mainPosition || '').toUpperCase() === 'GK';
+        return {
+          id: p.id,
+          ovr: newOvr,
+          potential: newPotential,
+          pace: clampAttr(p.pace + (gk ? Math.round(delta * 0.2) : Math.round(delta * 0.7))),
+          shooting: clampAttr(p.shooting + (gk ? Math.round(delta * 0.1) : Math.round(delta * 0.8))),
+          passing: clampAttr(p.passing + Math.round(delta * 0.7)),
+          dribbling: clampAttr(p.dribbling + (gk ? Math.round(delta * 0.1) : Math.round(delta * 0.7))),
+          defending: clampAttr(p.defending + Math.round(delta * 0.6)),
+          physical: clampAttr(p.physical + Math.round(delta * 0.6)),
+          goalkeeping: gk ? clampAttr(p.goalkeeping + Math.round(delta * 0.9)) : Math.max(5, Math.min(25, p.goalkeeping)),
+        };
+      });
+      for (let i = 0; i < updates.length; i += 25) {
+        const chunk = updates.slice(i, i + 25);
+        await db.$transaction(chunk.map((u) => db.youthCampPlayer.update({
+          where: { id: u.id },
+          data: { ovr: u.ovr, potential: u.potential, pace: u.pace, shooting: u.shooting, passing: u.passing, dribbling: u.dribbling, defending: u.defending, physical: u.physical, goalkeeping: u.goalkeeping },
+        })));
+      }
+      logger.info('bootstrap: rebalanced overpowered youth camp players', { seasonId: season.id, count: updates.length, avgBefore: Math.round(avgOvr * 10) / 10, maxBefore: maxOvr });
+    }
+    return; // already seeded; do not duplicate
+  }
 
-  const rng = mulberry32(hashSeed(`youth-camp-${season.id}-v1`));
+  const rng = mulberry32(hashSeed(`youth-camp-${season.id}-v2`));
   const positions = ['GK','GK','GK','GK','LB','LB','RB','RB','CB','CB','CB','CB','CB','CB','CDM','CDM','CDM','CDM','CM','CM','CM','CM','CM','CM','CAM','CAM','CAM','CAM','LW','LW','LW','LW','RW','RW','RW','RW','ST','ST','ST','ST','ST','ST','ST','ST','ST','ST','ST','ST','CB','CM','CAM','LW','RW','ST','GK','LB','RB','CDM','CM','CAM','LW','RW','ST','CB','CDM','CM','ST','RW','LW'];
   const used = new Set<string>();
   const toCreate: any[] = [];
@@ -307,14 +360,14 @@ export async function ensureYouthCamp(): Promise<void> {
     while (used.has(key) && guard < 200) { firstName = pick(rng, YOUTH_FIRST); lastName = pick(rng, YOUTH_LAST); key = `${firstName}-${lastName}-${mainPosition}-${guard}`; guard++; }
     used.add(key);
     const age = int(rng, 15, 19);
-    const ovr = int(rng, 73, 90); // spec inclusive
-    const potential = Math.max(ovr, Math.min(99, ovr + int(rng, 2, 14) + (age <= 17 ? int(rng, 1, 4) : 0)));
+    const ovr = youthOvrForAge(rng, age);
+    const potential = Math.max(ovr + 4, Math.min(90, ovr + int(rng, 5, 14) + (age <= 17 ? int(rng, 1, 3) : 0)));
     // attributes roughly aligned
     const base = ovr;
-    const v = () => Math.max(35, Math.min(95, base + int(rng, -10, 10)));
+    const v = () => Math.max(35, Math.min(92, base + int(rng, -10, 10)));
     const attrs = mainPosition === 'GK'
-      ? { pace: Math.max(30, base + int(rng,-25,-10)), shooting: Math.max(10, base + int(rng,-40,-20)), passing: Math.max(30, base + int(rng,-15,0)), dribbling: Math.max(20, base + int(rng,-25,-8)), defending: Math.max(25, base + int(rng,-15,-2)), physical: Math.max(40, base + int(rng,-8,6)), goalkeeping: Math.max(60, Math.min(95, base + int(rng,-2,5))) }
-      : { pace: v(), shooting: v(), passing: v(), dribbling: v(), defending: v(), physical: v(), goalkeeping: int(rng,6,18) };
+      ? { pace: Math.max(28, base + int(rng,-28,-12)), shooting: Math.max(10, base + int(rng,-42,-22)), passing: Math.max(28, base + int(rng,-16,0)), dribbling: Math.max(18, base + int(rng,-28,-10)), defending: Math.max(24, base + int(rng,-16,-2)), physical: Math.max(38, base + int(rng,-10,6)), goalkeeping: Math.max(55, Math.min(86, base + int(rng,-1,6))) }
+      : { pace: v(), shooting: v(), passing: v(), dribbling: v(), defending: v(), physical: v(), goalkeeping: int(rng,5,16) };
     const personality = generatePersonality(`youth-${season.id}-${i}-${key}`, { ovr, age, potential, position: mainPosition });
     const playstyles = JSON.stringify(generatePlaystylesForPlayer({ mainPosition, ovr, age, ...attrs } as any, `youth-${season.id}-${i}-${key}`));
     const secondary = mainPosition === 'GK' ? 'CB' : (mainPosition === 'CB' ? 'CDM' : mainPosition === 'LB' ? 'CB' : mainPosition === 'RB' ? 'CB' : mainPosition === 'CDM' ? 'CM' : mainPosition === 'CM' ? 'CAM' : mainPosition === 'CAM' ? 'CM' : mainPosition === 'LW' ? 'RW' : mainPosition === 'RW' ? 'LW' : 'CAM');

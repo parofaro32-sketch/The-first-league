@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import ClubBadge from "@/components/ClubBadge";
 import { AppShell } from "@/components/AppShell";
 import { FORMATIONS, getFormation, DEFAULT_FORMATION_ID } from "@/lib/formations";
+import { DEFAULT_TACTICS, TACTIC_GROUPS, TACTIC_OPTIONS, normalizeTactics, type TacticsConfig } from "@/lib/tactics";
 
 type Player = {
   id: string;
@@ -40,6 +41,7 @@ const LINEUP_BACKUP_KEY = "pd_lineup_backup_v1";
 type LineupBackup = {
   clubId: string;
   formation: string;
+  tactics?: TacticsConfig;
   starters: Array<{ slotIndex: number; playerId: string; customX: number | null; customY: number | null }>;
   bench: Array<{ slotIndex: number; playerId: string }>;
   savedAt: number;
@@ -60,12 +62,13 @@ function loadLineupBackup(clubId: string): LineupBackup | null {
   }
 }
 
-function saveLineupBackup(clubId: string, formation: string, starters: StarterAssignment[], bench: BenchAssignment[]) {
+function saveLineupBackup(clubId: string, formation: string, starters: StarterAssignment[], bench: BenchAssignment[], tactics?: TacticsConfig) {
   if (typeof window === "undefined") return;
   try {
     const payload: LineupBackup = {
       clubId,
       formation,
+      tactics: normalizeTactics(tactics || DEFAULT_TACTICS),
       starters: starters.map((s) => ({ slotIndex: s.slotIndex, playerId: s.playerId, customX: s.customX ?? null, customY: s.customY ?? null })),
       bench: bench.map((b, idx) => ({ slotIndex: idx, playerId: b.playerId })),
       savedAt: Date.now(),
@@ -121,6 +124,8 @@ export default function LineupEditorPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [formationId, setFormationId] = useState(DEFAULT_FORMATION_ID);
+  const [tactics, setTactics] = useState<TacticsConfig>({ ...DEFAULT_TACTICS });
+  const [tacticsTab, setTacticsTab] = useState<"formation" | "tactics">("formation");
   const [starters, setStarters] = useState<StarterAssignment[]>([]);
   const [bench, setBench] = useState<BenchAssignment[]>([]);
   const [selection, setSelection] = useState<Selection>(null);
@@ -245,6 +250,7 @@ export default function LineupEditorPage() {
     let finalFormation = serverFormation.id;
     let finalStarters = starterSlots;
     let finalBench = benchSlots;
+    let finalTactics = normalizeTactics((data.lineup as any)?.tactics || DEFAULT_TACTICS);
     let restoredFromBackup = false;
 
     // No-DB fallback: restore last saved lineup from local backup when server state
@@ -277,10 +283,15 @@ export default function LineupEditorPage() {
 
           const serverSig = lineupSignature(serverFormation.id, starterSlots, benchSlots);
           const backupSig = lineupSignature(backupFormation.id, backupStarters, backupBench);
-          if (serverSig !== backupSig) {
-            finalFormation = backupFormation.id;
-            finalStarters = backupStarters;
-            finalBench = backupBench;
+          const serverTactics = JSON.stringify(normalizeTactics((data.lineup as any)?.tactics || DEFAULT_TACTICS));
+          const backupTactics = JSON.stringify(normalizeTactics(backup.tactics || (data.lineup as any)?.tactics || DEFAULT_TACTICS));
+          const tacticsDiffer = serverTactics !== backupTactics;
+
+          if (serverSig !== backupSig || tacticsDiffer) {
+            finalFormation = serverSig !== backupSig ? backupFormation.id : finalFormation;
+            finalStarters = serverSig !== backupSig ? backupStarters : finalStarters;
+            finalBench = serverSig !== backupSig ? backupBench : finalBench;
+            finalTactics = normalizeTactics(backup.tactics || finalTactics);
             restoredFromBackup = true;
           }
         }
@@ -289,6 +300,7 @@ export default function LineupEditorPage() {
       // ignore backup restore errors
     }
 
+    setTactics(finalTactics);
     setFormationId(finalFormation);
     setStarters(finalStarters);
     setBench(finalBench);
@@ -307,6 +319,7 @@ export default function LineupEditorPage() {
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
               formation: finalFormation,
+              tactics: finalTactics,
               starters: finalStarters.map((s) => ({ slotIndex: s.slotIndex, playerId: s.playerId, customX: s.customX, customY: s.customY })),
               bench: finalBench.map((b, idx) => ({ slotIndex: idx, playerId: b.playerId })),
             }),
@@ -343,9 +356,9 @@ export default function LineupEditorPage() {
     const allIds = new Set((payload.players || []).map((p) => p.id));
     if (starters.some((s) => !s.playerId || !allIds.has(s.playerId))) return;
     try {
-      saveLineupBackup(payload.club.id, formationId, starters, bench);
+      saveLineupBackup(payload.club.id, formationId, starters, bench, tactics);
     } catch {}
-  }, [loading, payload?.club?.id, payload?.players, formationId, starters, bench]);
+  }, [loading, payload?.club?.id, payload?.players, formationId, starters, bench, tactics]);
 
   function handleFormationChange(newFormationId: string) {
     const next = getFormation(newFormationId);
@@ -615,7 +628,7 @@ export default function LineupEditorPage() {
     }
 
     // No-DB resilience: persist intended lineup locally before/around server save.
-    try { if (payload?.club?.id) saveLineupBackup(payload.club.id, formationId, starters, bench); } catch {}
+    try { if (payload?.club?.id) saveLineupBackup(payload.club.id, formationId, starters, bench, tactics); } catch {}
 
     setSaving(true);
     const ac = new AbortController();
@@ -627,6 +640,7 @@ export default function LineupEditorPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           formation: formationId,
+          tactics,
           starters: starters.map((s) => ({
             slotIndex: s.slotIndex,
             playerId: s.playerId,
@@ -643,7 +657,7 @@ export default function LineupEditorPage() {
       }
       setDirty(false);
       setNotice({ type: "success", text: "Lineup saved successfully." });
-      try { if (payload?.club?.id) saveLineupBackup(payload.club.id, formationId, starters, bench); } catch {}
+      try { if (payload?.club?.id) saveLineupBackup(payload.club.id, formationId, starters, bench, tactics); } catch {}
       // Refresh to reflect persisted state
       setPayload((prev) => prev ? {
         ...prev,
@@ -784,7 +798,77 @@ export default function LineupEditorPage() {
           </div>
         )}
 
-        <div className="grid gap-6 2xl:grid-cols-[minmax(0,1.08fr)_460px]">
+        <div className="mb-5 flex flex-wrap gap-2">
+          <button
+            type="button"
+            className={`px-4 py-2.5 rounded-lg text-[12px] font-display tracking-[0.08em] uppercase border transition ${tacticsTab === "formation" ? "bg-[#f5c86a]/15 border-[#f5c86a]/35 text-[#f5d37a]" : "bg-white/[0.03] border-white/10 text-[#aab6c3] hover:text-[#f3f6f8]"}`}
+            onClick={() => setTacticsTab("formation")}
+          >
+            Lineup Board
+          </button>
+          <button
+            type="button"
+            className={`px-4 py-2.5 rounded-lg text-[12px] font-display tracking-[0.08em] uppercase border transition ${tacticsTab === "tactics" ? "bg-[#f5c86a]/15 border-[#f5c86a]/35 text-[#f5d37a]" : "bg-white/[0.03] border-white/10 text-[#aab6c3] hover:text-[#f3f6f8]"}`}
+            onClick={() => setTacticsTab("tactics")}
+          >
+            Team Tactics ({TACTIC_OPTIONS.length} options)
+          </button>
+          <div className="ml-auto flex items-center text-[12px] text-[#8d99a6]">
+            <span className="hidden sm:inline">Tactics are saved with your lineup and used by match simulation.</span>
+          </div>
+        </div>
+
+        {tacticsTab === "tactics" && (
+          <div className="panel rounded-2xl p-5 md:p-6 mb-6">
+            <div className="flex flex-col gap-3 md:flex-row md:items-end md:justify-between border-b border-white/8 pb-5">
+              <div>
+                <p className="section-kicker">Team Tactics</p>
+                <h2 className="font-display mt-2 text-3xl font-700 uppercase text-[#f3f6f8]">Match Instructions</h2>
+                <p className="mt-2 text-sm text-[#98a6b3] max-w-3xl">Choose your team style for every phase of play. These settings affect match simulation and can be changed before or during live matches (next simulation tick applies the latest saved tactics).</p>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <button type="button" className="btn-secondary px-4 py-2.5 text-[12px]" onClick={() => { setTactics({ ...DEFAULT_TACTICS }); setDirty(true); }}>Reset defaults</button>
+                <button type="button" className="btn-primary px-4 py-2.5 text-[12px]" onClick={saveLineup} disabled={saving}>{saving ? "Saving..." : "Save tactics"}</button>
+              </div>
+            </div>
+            <div className="mt-5 grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+              {TACTIC_GROUPS.map((group) => {
+                const options = TACTIC_OPTIONS.filter((o) => o.group === group.id);
+                const current = tactics[group.id] || DEFAULT_TACTICS[group.id];
+                const selected = options.find((o) => o.id === current);
+                return (
+                  <div key={group.id} className="rounded-xl border border-white/8 bg-black/20 p-4">
+                    <div className="flex items-start justify-between gap-3">
+                      <div>
+                        <p className="font-display text-[11px] tracking-[0.16em] text-[#f5c86a] uppercase">{group.label}</p>
+                        <p className="mt-1 text-[11px] text-[#8d99a6]">{group.description}</p>
+                      </div>
+                      <span className="text-[10px] text-[#7f8c98]">{options.length}</span>
+                    </div>
+                    <select
+                      className="input-field mt-3"
+                      value={current}
+                      onChange={(e) => { setTactics((prev) => normalizeTactics({ ...prev, [group.id]: e.target.value })); setDirty(true); }}
+                    >
+                      {options.map((o) => (
+                        <option key={o.id} value={o.id}>{o.label}</option>
+                      ))}
+                    </select>
+                    <p className="mt-2 text-[11px] leading-5 text-[#98a6b3] min-h-[2.5rem]">{selected?.description || ""}</p>
+                  </div>
+                );
+              })}
+            </div>
+            <div className="mt-5 rounded-xl border border-white/8 bg-white/[0.02] p-4 text-[12px] text-[#98a6b3]">
+              <span className="text-[#f3f6f8] font-semibold">{TACTIC_OPTIONS.length} tactical options</span> across {TACTIC_GROUPS.length} categories. Current setup: {TACTIC_GROUPS.slice(0,4).map((g) => {
+                const o = TACTIC_OPTIONS.find((x) => x.group === g.id && x.id === (tactics[g.id] || DEFAULT_TACTICS[g.id]));
+                return o?.label;
+              }).filter(Boolean).join(" · ")}.
+            </div>
+          </div>
+        )}
+
+        {tacticsTab === "formation" && (<div className="grid gap-6 2xl:grid-cols-[minmax(0,1.08fr)_460px]">
           <section className="panel rounded-2xl overflow-hidden">
             <div className="surface-header">
               <div className="flex items-center gap-4 min-w-0">
@@ -988,7 +1072,7 @@ export default function LineupEditorPage() {
               </div>
             </div>
           </section>
-        </div>
+        </div>)}
       </div>
     </AppShell>
   );

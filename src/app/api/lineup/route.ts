@@ -5,6 +5,7 @@ import { getFormation } from "@/lib/formations";
 import { createDefaultLineup, ensureSchemaReady } from "@/lib/bootstrap";
 import { logger } from "@/lib/logger";
 import { parsePlaystyles, playstyleDisplayName } from "@/lib/playstyles";
+import { parseTacticsJson, normalizeTactics, tacticsToJson } from "@/lib/tactics";
 
 type StarterInput = {
   slotIndex: number;
@@ -105,10 +106,11 @@ export async function GET() {
       lineup: lineup
         ? {
             formation: lineup.formation,
+            tactics: parseTacticsJson((lineup as any).tacticsJson),
             updatedAt: lineup.updatedAt,
             slots,
           }
-        : { formation: "4-3-3", updatedAt: new Date().toISOString(), slots },
+        : { formation: "4-3-3", tactics: parseTacticsJson("{}"), updatedAt: new Date().toISOString(), slots },
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
@@ -127,6 +129,7 @@ export async function POST(request: Request) {
     const formationId = typeof body?.formation === "string" ? body.formation : "";
     const startersInput = Array.isArray(body?.starters) ? (body.starters as StarterInput[]) : null;
     const benchInput = Array.isArray(body?.bench) ? (body.bench as BenchInput[]) : null;
+    const tacticsJson = tacticsToJson(normalizeTactics(body?.tactics));
 
     if (!formationId || !startersInput || !benchInput) {
       return NextResponse.json({ error: "Invalid lineup payload." }, { status: 400 });
@@ -270,8 +273,8 @@ export async function POST(request: Request) {
     const saved = await db.$transaction(async (tx) => {
       const lineup = await tx.lineup.upsert({
         where: { clubId: ownership.club.id },
-        update: { formation: formation.id },
-        create: { clubId: ownership.club.id, formation: formation.id },
+        update: { formation: formation.id, tacticsJson } as any,
+        create: { clubId: ownership.club.id, formation: formation.id, tacticsJson } as any,
         select: { id: true },
       });
 
@@ -290,7 +293,7 @@ export async function POST(request: Request) {
 
       const updated = await tx.lineup.findUnique({
         where: { id: lineup.id },
-        select: { formation: true, updatedAt: true },
+        select: { formation: true, updatedAt: true, tacticsJson: true } as any,
       });
       return updated;
     });
@@ -299,6 +302,7 @@ export async function POST(request: Request) {
       ok: true,
       lineup: {
         formation: saved?.formation ?? formation.id,
+        tactics: parseTacticsJson((saved as any)?.tacticsJson ?? tacticsJson),
         updatedAt: saved?.updatedAt ?? new Date().toISOString(),
       },
     });

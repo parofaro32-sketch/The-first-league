@@ -140,6 +140,7 @@ const LINEUP_BACKUP_KEY = "pd_lineup_backup_v1";
 export type LineupBackupPayload = {
   clubId: string;
   formation: string;
+  tactics?: any;
   starters: Array<{ slotIndex: number; playerId: string; customX: number | null; customY: number | null }>;
   bench: Array<{ slotIndex: number; playerId: string }>;
   savedAt: number;
@@ -198,13 +199,17 @@ export async function reconcileLineupBackup(expectedClubId?: string | null): Pro
 
     const serverSig = lineupSig(json?.lineup?.formation || "4-3-3", serverStarters, serverBench);
     const backupSig = lineupSig(backup.formation, backup.starters, backup.bench);
-    if (serverSig === backupSig) return { restored: false };
+    const serverTactics = JSON.stringify(json?.lineup?.tactics || {});
+    const backupTactics = JSON.stringify(backup.tactics || {});
+    const tacticsDifferent = backup.tactics && serverTactics !== backupTactics;
+    if (serverSig === backupSig && !tacticsDifferent) return { restored: false };
 
     const rr = await fetch("/api/lineup", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         formation: backup.formation,
+        tactics: backup.tactics || undefined,
         starters: backup.starters.map((s) => ({ slotIndex: s.slotIndex, playerId: s.playerId, customX: s.customX ?? null, customY: s.customY ?? null })),
         bench: backup.bench.map((b, idx) => ({ slotIndex: idx, playerId: b.playerId })),
       }),

@@ -28,7 +28,21 @@ export default function SettingsPage() {
       try {
         const res = await fetch("/api/auth/me", { cache: "no-store" });
         const json = await res.json().catch(() => ({}));
-        setMe(json.user || null);
+        const user = json.user || null;
+        if (user) {
+          setMe(user);
+          try { localStorage.setItem("pd_profile_backup_v1", JSON.stringify({ managerName: user.managerName, username: user.username, email: user.email, club: user.club || null, savedAt: Date.now() })); } catch {}
+        } else {
+          try {
+            const raw = localStorage.getItem("pd_profile_backup_v1");
+            if (raw) { const p = JSON.parse(raw); if (p && (p.managerName || p.username)) setMe({ id: "local", ...p }); }
+          } catch {}
+        }
+      } catch {
+        try {
+          const raw = localStorage.getItem("pd_profile_backup_v1");
+          if (raw) { const p = JSON.parse(raw); if (p && (p.managerName || p.username)) setMe({ id: "local", ...p }); }
+        } catch {}
       } finally {
         setLoading(false);
       }
