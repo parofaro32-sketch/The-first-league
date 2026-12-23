@@ -74,13 +74,19 @@ export function AppShell({
 
     const onFocus = () => { void runRecovery(); void runBackup(); };
     const onVis = () => { if (document.visibilityState === "visible") { void runRecovery(); void runBackup(); } };
+    const onOnline = () => { void runRecovery(); void runBackup(); };
+    const onPageShow = () => { void runRecovery(); void runBackup(); };
     window.addEventListener("focus", onFocus);
     document.addEventListener("visibilitychange", onVis);
+    window.addEventListener("online", onOnline);
+    window.addEventListener("pageshow", onPageShow);
     const interval = setInterval(() => { void runRecovery(); void runBackup(); }, 60000);
     return () => {
       clearTimeout(backupTimer);
       window.removeEventListener("focus", onFocus);
       document.removeEventListener("visibilitychange", onVis);
+      window.removeEventListener("online", onOnline);
+      window.removeEventListener("pageshow", onPageShow);
       clearInterval(interval);
     };
   }, []);

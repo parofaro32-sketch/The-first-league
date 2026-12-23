@@ -657,6 +657,7 @@ export default function LineupEditorPage() {
       }
       setDirty(false);
       setNotice({ type: "success", text: "Lineup saved successfully." });
+      void import("@/lib/client-recovery").then((m) => m.fetchAndStoreStateBackup()).catch(() => {});
       try { if (payload?.club?.id) saveLineupBackup(payload.club.id, formationId, starters, bench, tactics); } catch {}
       // Refresh to reflect persisted state
       setPayload((prev) => prev ? {

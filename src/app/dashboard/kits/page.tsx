@@ -244,6 +244,7 @@ export default function KitsPage() {
       setActiveType(type);
       if (club?.id) writeKitBackup(club.id, type);
       setNotice(`${kitLabel(type)} kit selected as your active season kit.`);
+      void import("@/lib/client-recovery").then((m) => m.fetchAndStoreStateBackup()).catch(() => {});
     } catch (e: any) {
       setNotice(e.message || "Failed to save kit selection.");
     } finally {

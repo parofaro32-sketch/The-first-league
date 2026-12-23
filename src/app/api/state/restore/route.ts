@@ -114,6 +114,115 @@ export async function POST(request: Request) {
       }
     }
 
+    // Restore accepted free-agent signings (idempotent, no negotiation reroll)
+    const signings = Array.isArray(snapshot?.freeAgentSignings) ? snapshot.freeAgentSignings : [];
+    let faRestored = 0;
+    for (const b of signings.slice(0, 30)) {
+      try {
+        const freeAgentId = typeof b?.freeAgentId === "string" ? b.freeAgentId : null;
+        if (!freeAgentId) continue;
+        const weeklyWage = Math.max(1000, Math.floor(Number(b.weeklyWage) || 0));
+        const signingBonus = Math.max(0, Math.floor(Number(b.signingBonus) || 0));
+        const guaranteedMatches = Math.max(0, Math.min(60, Math.floor(Number(b.guaranteedMatches) || 0)));
+        const contractLength = Math.max(1, Math.min(5, Math.floor(Number(b.contractLength) || 1)));
+        const squadRole = typeof b.squadRole === "string" ? b.squadRole : "ROTATION";
+        const role = ["KEY_PLAYER","STARTER","ROTATION","BACKUP","PROSPECT"].includes(squadRole) ? squadRole : "ROTATION";
+
+        const agent = await db.freeAgent.findUnique({ where: { id: freeAgentId } });
+        if (!agent || (agent as any).serverId !== club.serverId) continue;
+
+        const existingPlayers = await db.player.findMany({ where: { clubId: club.id }, select: { id: true, firstName: true, lastName: true, age: true, ovr: true, mainPosition: true } });
+        const alreadyOnClub = existingPlayers.some((p: any) => p.firstName === agent.firstName && p.lastName === agent.lastName && p.age === agent.age && p.ovr === agent.ovr && p.mainPosition === agent.mainPosition);
+        if (alreadyOnClub) continue;
+        if (agent.status !== "AVAILABLE") {
+          // If signed by us, but player missing (unlikely), skip to avoid conflict.
+          continue;
+        }
+
+        const freshClub = await db.club.findUnique({ where: { id: club.id }, select: { id: true, name: true, budget: true, serverId: true } });
+        if (!freshClub) continue;
+        if (freshClub.budget < signingBonus) continue;
+
+        const playerName = `${agent.firstName} ${agent.lastName}`;
+        await db.$transaction(async (tx) => {
+          const freshAgent = await tx.freeAgent.findUnique({ where: { id: agent.id } });
+          if (!freshAgent || freshAgent.status !== "AVAILABLE" || freshAgent.serverId !== club.serverId) throw new Error("AGENT_UNAVAILABLE");
+          const fc = await tx.club.findUnique({ where: { id: club.id }, select: { id: true, name: true, budget: true } });
+          if (!fc) throw new Error("CLUB_NOT_FOUND");
+          if (fc.budget < signingBonus) throw new Error("INSUFFICIENT_BUDGET");
+
+          const claimed = await tx.freeAgent.updateMany({ where: { id: freshAgent.id, status: "AVAILABLE" }, data: { status: "SIGNED", signedByClubId: fc.id, signedAt: new Date() } });
+          if (claimed.count !== 1) throw new Error("AGENT_UNAVAILABLE");
+
+          const nextBudget = fc.budget - signingBonus;
+          const maxSort = await tx.player.aggregate({ where: { clubId: fc.id }, _max: { sortOrder: true } });
+          const sortOrder = (maxSort._max.sortOrder ?? 0) + 1;
+          const player = await tx.player.create({
+            data: {
+              id: `fa-${freshAgent.id}`,
+              clubId: fc.id,
+              firstName: freshAgent.firstName,
+              lastName: freshAgent.lastName,
+              age: freshAgent.age,
+              nationality: freshAgent.nationality,
+              ovr: freshAgent.ovr,
+              mainPosition: freshAgent.mainPosition,
+              secondaryPosition: freshAgent.secondaryPosition,
+              pace: (freshAgent as any).pace,
+              shooting: (freshAgent as any).shooting,
+              passing: (freshAgent as any).passing,
+              dribbling: (freshAgent as any).dribbling,
+              defending: (freshAgent as any).defending,
+              physical: (freshAgent as any).physical,
+              goalkeeping: (freshAgent as any).goalkeeping,
+              ambition: (freshAgent as any).ambition ?? 50,
+              loyalty: (freshAgent as any).loyalty ?? 50,
+              professionalism: (freshAgent as any).professionalism ?? 50,
+              wageDemand: (freshAgent as any).wageDemand ?? 50,
+              playingTimeDemand: (freshAgent as any).playingTimeDemand ?? 50,
+              developmentFocus: (freshAgent as any).developmentFocus ?? 50,
+              competitiveDrive: (freshAgent as any).competitiveDrive ?? 50,
+              roleAmbition: (freshAgent as any).roleAmbition ?? 50,
+              contractSecurity: (freshAgent as any).contractSecurity ?? 50,
+              riskTolerance: (freshAgent as any).riskTolerance ?? 50,
+              signingBonusValue: (freshAgent as any).signingBonusValue ?? 50,
+              negotiationPatience: (freshAgent as any).negotiationPatience ?? 50,
+              playstyles: (freshAgent as any).playstyles ?? "[]",
+              sortOrder,
+            } as any,
+          });
+
+          await tx.club.update({ where: { id: fc.id }, data: { budget: nextBudget } });
+          await tx.financialTransaction.create({
+            data: {
+              id: `ft-restore-${freshAgent.id}`,
+              clubId: fc.id,
+              amount: -signingBonus,
+              balanceAfter: nextBudget,
+              type: "FREE_AGENT_SIGNING_BONUS",
+              description: `Signing bonus for free agent ${playerName} (restored from backup)`,
+            } as any,
+          });
+          await tx.playerContract.create({
+            data: {
+              id: `pc-restore-${freshAgent.id}`,
+              playerId: player.id,
+              clubId: fc.id,
+              weeklyWage,
+              signingBonus,
+              guaranteedMatches,
+              contractLength,
+              squadRole: role,
+            } as any,
+          });
+        });
+        faRestored++;
+      } catch {
+        // ignore individual restore failures
+      }
+    }
+    result.restored.freeAgents = faRestored;
+
     return NextResponse.json(result);
   } catch (error) {
     logger.error("api.state.restore.post: failed", error);

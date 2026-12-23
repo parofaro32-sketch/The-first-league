@@ -267,24 +267,83 @@ export async function reconcileLineupBackup(expectedClubId?: string | null): Pro
 
 
 const STATE_VAULT_KEY = "pd_state_vault_v1";
+const STATE_VAULT_DB = "pd_state_vault_db";
+const STATE_VAULT_STORE = "kv";
+
+function idbSet(key: string, value: any) {
+  if (typeof window === "undefined" || !(window as any).indexedDB) return;
+  try {
+    const req = (window as any).indexedDB.open(STATE_VAULT_DB, 1);
+    req.onupgradeneeded = () => {
+      const db = req.result;
+      if (!db.objectStoreNames.contains(STATE_VAULT_STORE)) db.createObjectStore(STATE_VAULT_STORE);
+    };
+    req.onsuccess = () => {
+      try {
+        const db = req.result;
+        const tx = db.transaction(STATE_VAULT_STORE, "readwrite");
+        tx.objectStore(STATE_VAULT_STORE).put(value, key);
+        tx.oncomplete = () => db.close();
+        tx.onerror = () => db.close();
+      } catch {}
+    };
+  } catch {}
+}
+
+function idbGet(key: string): Promise<any | null> {
+  return new Promise((resolve) => {
+    if (typeof window === "undefined" || !(window as any).indexedDB) return resolve(null);
+    try {
+      const req = (window as any).indexedDB.open(STATE_VAULT_DB, 1);
+      req.onupgradeneeded = () => {
+        const db = req.result;
+        if (!db.objectStoreNames.contains(STATE_VAULT_STORE)) db.createObjectStore(STATE_VAULT_STORE);
+      };
+      req.onsuccess = () => {
+        try {
+          const db = req.result;
+          const tx = db.transaction(STATE_VAULT_STORE, "readonly");
+          const getReq = tx.objectStore(STATE_VAULT_STORE).get(key);
+          getReq.onsuccess = () => { try { db.close(); } catch {} resolve(getReq.result ?? null); };
+          getReq.onerror = () => { try { db.close(); } catch {} resolve(null); };
+        } catch { resolve(null); }
+      };
+      req.onerror = () => resolve(null);
+    } catch { resolve(null); }
+  });
+}
 
 export function saveStateVault(snapshot: any) {
   if (typeof window === "undefined" || !snapshot) return;
-  try {
-    localStorage.setItem(STATE_VAULT_KEY, JSON.stringify({ savedAt: Date.now(), snapshot }));
-  } catch {}
+  const payload = { savedAt: Date.now(), snapshot };
+  try { localStorage.setItem(STATE_VAULT_KEY, JSON.stringify(payload)); } catch {}
+  idbSet(STATE_VAULT_KEY, payload);
 }
 
 export function loadStateVault(): any | null {
   if (typeof window === "undefined") return null;
   try {
     const raw = localStorage.getItem(STATE_VAULT_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw);
-    return parsed?.snapshot ?? null;
-  } catch {
-    return null;
-  }
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed?.snapshot) return parsed.snapshot;
+    }
+  } catch {}
+  return null;
+}
+
+export async function loadStateVaultAsync(): Promise<any | null> {
+  const local = loadStateVault();
+  if (local) return local;
+  try {
+    const payload = await idbGet(STATE_VAULT_KEY);
+    if (payload?.snapshot) {
+      // Rehydrate localStorage from IndexedDB.
+      try { localStorage.setItem(STATE_VAULT_KEY, JSON.stringify(payload)); } catch {}
+      return payload.snapshot;
+    }
+  } catch {}
+  return null;
 }
 
 export async function fetchAndStoreStateBackup(): Promise<any | null> {
@@ -332,7 +391,7 @@ export async function fetchAndStoreStateBackup(): Promise<any | null> {
 
 export async function restoreStateVaultToServer(): Promise<{ ok: boolean; restored?: any }> {
   if (typeof window === "undefined") return { ok: false };
-  const snapshot = loadStateVault();
+  const snapshot = await loadStateVaultAsync();
   if (!snapshot) return { ok: false };
 
   let restored: any = null;

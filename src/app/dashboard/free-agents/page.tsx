@@ -244,6 +244,7 @@ export default function FreeAgentsPage() {
           acceptedAt: Date.now(),
         });
         setNotice({ type: "ok", text: `${target.name} accepted the contract and joined your club. ${json.evaluation?.summary || ""}` });
+        void import("@/lib/client-recovery").then((m) => m.fetchAndStoreStateBackup()).catch(() => {});
         setTarget(null);
         await load();
       } else if (json.decision === "COUNTER") {
