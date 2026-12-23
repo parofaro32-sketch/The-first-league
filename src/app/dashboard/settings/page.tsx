@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { AppShell } from "@/components/AppShell";
 
@@ -22,6 +22,9 @@ export default function SettingsPage() {
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  const [backupNotice, setBackupNotice] = useState<{ type: "ok" | "err"; text: string } | null>(null);
+  const [backupBusy, setBackupBusy] = useState<string | null>(null);
+  const fileRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     (async () => {
@@ -61,6 +64,89 @@ export default function SettingsPage() {
       setNotice(e.message || "Failed to sign out.");
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function downloadBackup() {
+    setBackupBusy("download");
+    setBackupNotice(null);
+    try {
+      const mod = await import("@/lib/client-recovery");
+      const snapshot = await mod.fetchAndStoreStateBackup();
+      if (!snapshot) throw new Error("Could not create backup. Make sure you are logged in and own a club.");
+      const blob = new Blob([JSON.stringify({ v: 1, exportedAt: new Date().toISOString(), snapshot }, null, 2)], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `pitch-dominion-backup-${Date.now()}.json`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      setBackupNotice({ type: "ok", text: "Backup downloaded. Keep this file safe - it can restore your lineup, tactics, kit, and accepted free-agent signings after a reset." });
+    } catch (e: any) {
+      setBackupNotice({ type: "err", text: e.message || "Failed to download backup." });
+    } finally {
+      setBackupBusy(null);
+    }
+  }
+
+  async function saveSnapshotNow() {
+    setBackupBusy("save");
+    setBackupNotice(null);
+    try {
+      const mod = await import("@/lib/client-recovery");
+      const snapshot = await mod.fetchAndStoreStateBackup();
+      if (!snapshot) throw new Error("Could not save snapshot.");
+      setBackupNotice({ type: "ok", text: "Local backup snapshot saved in this browser." });
+    } catch (e: any) {
+      setBackupNotice({ type: "err", text: e.message || "Failed to save snapshot." });
+    } finally {
+      setBackupBusy(null);
+    }
+  }
+
+  async function restoreNow() {
+    setBackupBusy("restore");
+    setBackupNotice(null);
+    try {
+      const mod = await import("@/lib/client-recovery");
+      const r = await mod.restoreStateVaultToServer();
+      if (!r.ok) throw new Error("No local backup snapshot found (or restore failed). Download a backup first or play while logged in so one can be captured.");
+      setBackupNotice({ type: "ok", text: "Restore attempted from local browser backup (lineup/tactics/kit/free-agent signings). Reload pages to confirm." });
+    } catch (e: any) {
+      setBackupNotice({ type: "err", text: e.message || "Failed to restore." });
+    } finally {
+      setBackupBusy(null);
+    }
+  }
+
+  async function importBackupFile(file: File) {
+    setBackupBusy("import");
+    setBackupNotice(null);
+    try {
+      const text = await file.text();
+      const parsed = JSON.parse(text);
+      const snapshot = parsed?.snapshot ?? parsed;
+      if (!snapshot || typeof snapshot !== "object") throw new Error("Invalid backup file.");
+      const mod = await import("@/lib/client-recovery");
+      mod.saveStateVault(snapshot);
+      // Also restore to server immediately.
+      const res = await fetch("/api/state/restore", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ snapshot }),
+      });
+      const json = await res.json().catch(() => ({}));
+      // Reconcile free agents too.
+      try { await mod.reconcileFreeAgentBackups(); } catch {}
+      if (!res.ok) throw new Error(json.error || "Restore request failed.");
+      setBackupNotice({ type: "ok", text: "Backup imported and restore attempted (lineup/tactics/kit + free-agent replay)." });
+    } catch (e: any) {
+      setBackupNotice({ type: "err", text: e.message || "Failed to import backup." });
+    } finally {
+      setBackupBusy(null);
+      if (fileRef.current) fileRef.current.value = "";
     }
   }
 
@@ -125,6 +211,46 @@ export default function SettingsPage() {
             )}
           </section>
         </div>
+
+        <section className="mt-6 panel rounded-2xl p-6">
+          <p className="font-display text-[11px] tracking-[0.2em] text-[#8d99a6] uppercase">Data backup (no-DB protection)</p>
+          <p className="mt-3 text-sm leading-7 text-[#98a6b3]">
+            The game auto-saves a local recovery snapshot in this browser and auto-restores lineup, tactics, kit selection, and accepted free-agent signings after temporary resets. You can also download/import a backup file manually.
+          </p>
+          {backupNotice && (
+            <div className={`mt-4 rounded-lg border px-4 py-3 text-sm ${backupNotice.type === "ok" ? "border-[#7ee6c3]/25 bg-[#7ee6c3]/[0.06] text-[#d7f5ea]" : "border-[#ff6a5f]/30 bg-[#ff6a5f]/8 text-[#ffb0aa]"}`}>
+              {backupNotice.text}
+            </div>
+          )}
+          <div className="mt-5 flex flex-wrap gap-3">
+            <button className="btn-primary px-5 py-3 text-[13px]" disabled={backupBusy !== null} onClick={downloadBackup}>
+              {backupBusy === "download" ? "Preparing..." : "Download backup"}
+            </button>
+            <button className="btn-secondary px-5 py-3 text-[13px]" disabled={backupBusy !== null} onClick={saveSnapshotNow}>
+              {backupBusy === "save" ? "Saving..." : "Save snapshot now"}
+            </button>
+            <button className="btn-secondary px-5 py-3 text-[13px]" disabled={backupBusy !== null} onClick={restoreNow}>
+              {backupBusy === "restore" ? "Restoring..." : "Restore local backup"}
+            </button>
+            <label className="btn-secondary px-5 py-3 text-[13px] cursor-pointer">
+              {backupBusy === "import" ? "Importing..." : "Import backup file"}
+              <input
+                ref={fileRef}
+                type="file"
+                accept="application/json,.json"
+                className="hidden"
+                disabled={backupBusy !== null}
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  if (f) void importBackupFile(f);
+                }}
+              />
+            </label>
+          </div>
+          <p className="mt-4 text-[12px] leading-6 text-[#7f8c98]">
+            Note: without a persistent Postgres <code>DATABASE_URL</code> on Vercel, server storage can reset on cold starts/redeploys. This backup system auto-restores your personal club state in the same browser and gives you a portable backup file.
+          </p>
+        </section>
 
         <section className="mt-6 panel rounded-2xl p-6">
           <p className="font-display text-[11px] tracking-[0.2em] text-[#8d99a6] uppercase">Session</p>

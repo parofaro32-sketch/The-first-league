@@ -264,3 +264,90 @@ export async function reconcileLineupBackup(expectedClubId?: string | null): Pro
     return { restored: false };
   }
 }
+
+
+const STATE_VAULT_KEY = "pd_state_vault_v1";
+
+export function saveStateVault(snapshot: any) {
+  if (typeof window === "undefined" || !snapshot) return;
+  try {
+    localStorage.setItem(STATE_VAULT_KEY, JSON.stringify({ savedAt: Date.now(), snapshot }));
+  } catch {}
+}
+
+export function loadStateVault(): any | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = localStorage.getItem(STATE_VAULT_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    return parsed?.snapshot ?? null;
+  } catch {
+    return null;
+  }
+}
+
+export async function fetchAndStoreStateBackup(): Promise<any | null> {
+  if (typeof window === "undefined") return null;
+  try {
+    const res = await fetch("/api/state/backup", { cache: "no-store" });
+    const json = await res.json().catch(() => null);
+    if (!res.ok || !json?.ok || !json?.snapshot) return null;
+    saveStateVault(json.snapshot);
+
+    // Also refresh discrete backups for stronger recovery.
+    try {
+      const snap = json.snapshot;
+      if (snap?.club?.id && snap?.lineup) {
+        const lb = {
+          clubId: snap.club.id,
+          formation: snap.lineup.formation,
+          tactics: snap.lineup.tactics || {},
+          starters: Array.isArray(snap.lineup.starters) ? snap.lineup.starters : [],
+          bench: Array.isArray(snap.lineup.bench) ? snap.lineup.bench : [],
+          savedAt: Date.now(),
+          v: 1,
+        };
+        localStorage.setItem(LINEUP_BACKUP_KEY, JSON.stringify(lb));
+      }
+      if (snap?.club?.id && snap?.club?.activeKitType) {
+        localStorage.setItem(`pd.v1.kits.active.${snap.club.id}`, String(snap.club.activeKitType));
+      }
+      if (Array.isArray(snap?.freeAgentSignings) && snap.freeAgentSignings.length > 0) {
+        const existing = getFaSignBackups();
+        const byId = new Map(existing.map((x: any) => [x?.freeAgentId, x]));
+        for (const fa of snap.freeAgentSignings) {
+          if (!fa?.freeAgentId) continue;
+          const prev = byId.get(fa.freeAgentId) || {};
+          byId.set(fa.freeAgentId, { ...prev, ...fa, accepted: true });
+        }
+        setFaSignBackups(Array.from(byId.values()));
+      }
+    } catch {}
+    return json.snapshot;
+  } catch {
+    return null;
+  }
+}
+
+export async function restoreStateVaultToServer(): Promise<{ ok: boolean; restored?: any }> {
+  if (typeof window === "undefined") return { ok: false };
+  const snapshot = loadStateVault();
+  if (!snapshot) return { ok: false };
+
+  let restored: any = null;
+  try {
+    const res = await fetch("/api/state/restore", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ snapshot }),
+    });
+    const json = await res.json().catch(() => null);
+    if (res.ok && json?.ok) restored = json.restored || null;
+  } catch {}
+
+  // Always attempt free-agent replay too (idempotent).
+  try { await reconcileFreeAgentBackups(); } catch {}
+
+  return { ok: !!restored, restored };
+}

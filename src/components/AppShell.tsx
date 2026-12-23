@@ -48,20 +48,37 @@ export function AppShell({
         const last = Number(localStorage.getItem(key) || "0");
         if (Date.now() - last < 15000) return;
         localStorage.setItem(key, String(Date.now()));
-        const { reconcileFreeAgentBackups, reconcileLineupBackup } = await import("@/lib/client-recovery");
+        const mod = await import("@/lib/client-recovery");
         await Promise.allSettled([
-          reconcileFreeAgentBackups(),
-          reconcileLineupBackup(),
+          mod.reconcileFreeAgentBackups(),
+          mod.reconcileLineupBackup(),
+          mod.restoreStateVaultToServer(),
         ]);
       } catch {}
     };
+
+    const runBackup = async () => {
+      try {
+        const key = "pd_last_backup_v1";
+        const last = Number(localStorage.getItem(key) || "0");
+        if (Date.now() - last < 45000) return;
+        localStorage.setItem(key, String(Date.now()));
+        const mod = await import("@/lib/client-recovery");
+        await mod.fetchAndStoreStateBackup();
+      } catch {}
+    };
+
     void runRecovery();
-    const onFocus = () => { void runRecovery(); };
-    const onVis = () => { if (document.visibilityState === "visible") void runRecovery(); };
+    // Capture a fresh backup shortly after page load (after data has loaded).
+    const backupTimer = setTimeout(() => { void runBackup(); }, 4000);
+
+    const onFocus = () => { void runRecovery(); void runBackup(); };
+    const onVis = () => { if (document.visibilityState === "visible") { void runRecovery(); void runBackup(); } };
     window.addEventListener("focus", onFocus);
     document.addEventListener("visibilitychange", onVis);
-    const interval = setInterval(() => { void runRecovery(); }, 60000);
+    const interval = setInterval(() => { void runRecovery(); void runBackup(); }, 60000);
     return () => {
+      clearTimeout(backupTimer);
       window.removeEventListener("focus", onFocus);
       document.removeEventListener("visibilitychange", onVis);
       clearInterval(interval);
