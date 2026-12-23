@@ -69,6 +69,8 @@ export default function DashboardPage() {
   const [resignText, setResignText] = useState("");
   const [resigning, setResigning] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  const [nextFixture, setNextFixture] = useState<any>(null);
+  const [nextFixtureLoading, setNextFixtureLoading] = useState(false);
 
   const mountedRef = useRef(true);
   const inFlightRef = useRef(false);
@@ -200,6 +202,20 @@ export default function DashboardPage() {
       if (retryTimerRef.current) clearTimeout(retryTimerRef.current);
     };
   }, [load]);
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      setNextFixtureLoading(true);
+      try {
+        const res = await fetch("/api/league/next", { cache: "no-store" });
+        const json = await res.json().catch(() => ({}));
+        if (!cancelled && res.ok) setNextFixture(json);
+      } catch {}
+      if (!cancelled) setNextFixtureLoading(false);
+    })();
+    return () => { cancelled = true; };
+  }, [data?.club?.id]);
 
   const derived = useMemo(() => {
     if (!data) return null;
@@ -361,6 +377,83 @@ export default function DashboardPage() {
           <StatCard label="Server" value={club.serverName} sub="League world" />
         </div>
 
+        <div className="mt-8 panel rounded-2xl p-6">
+          <div className="flex items-center justify-between gap-4 flex-wrap">
+            <div>
+              <p className="section-kicker">Next Match</p>
+              <h2 className="font-display mt-2 text-3xl font-700 uppercase text-[#f3f6f8]">
+                {nextFixture?.nextFixture?.status === "LIVE" ? "Match Live" : nextFixture?.nextFixture?.status === "PLAYED" ? "Last Result" : "Next Fixture"}
+              </h2>
+            </div>
+            <div className="flex items-center gap-2 flex-wrap">
+              {nextFixture?.nextFixture?.status === "LIVE" && <span className="chip chip-gold">LIVE</span>}
+              {nextFixture?.nextFixture?.status === "SCHEDULED" && <span className="chip chip-muted">Upcoming</span>}
+              {nextFixture?.nextFixture?.status === "PLAYED" && <span className="chip chip-muted">FT</span>}
+              <button className="btn-secondary px-4 py-2.5 text-[12px]" onClick={() => router.push("/dashboard/fixtures")}>Fixtures</button>
+            </div>
+          </div>
+
+          {nextFixtureLoading ? (
+            <p className="mt-5 text-sm text-[#98a6b3]">Loading next fixture...</p>
+          ) : nextFixture?.nextFixture ? (() => {
+            const fx = nextFixture.nextFixture;
+            const opp = fx.isHome ? fx.awayClub : fx.homeClub;
+            const kickoff = fx.scheduledKickoffAt ? new Date(fx.scheduledKickoffAt) : null;
+            const now = Date.now();
+            const ms = kickoff ? kickoff.getTime() - now : null;
+            const countdown = ms == null ? null : ms <= 0 ? (fx.status === "SCHEDULED" ? "Kickoff due" : "Started") : (() => { const h = Math.floor(ms/3600000); const m = Math.floor((ms%3600000)/60000); return h > 24 ? `${Math.floor(h/24)}d ${h%24}h` : `${h}h ${m}m`; })();
+            const myReady = fx.isHome ? fx.homeReady : fx.awayReady;
+            const oppReady = fx.isHome ? fx.awayReady : fx.homeReady;
+            return (
+              <div className="mt-5 grid gap-5 xl:grid-cols-[minmax(0,1.1fr)_minmax(0,0.9fr)]">
+                <div className="rounded-xl border border-white/8 bg-black/20 p-4">
+                  <div className="flex items-center justify-between gap-4">
+                    <div className="flex items-center gap-3 min-w-0">
+                      <ClubBadge abbreviation={fx.homeClub.abbreviation} primaryColor={fx.homeClub.primaryColor} secondaryColor={fx.homeClub.secondaryColor} accentColor={fx.homeClub.accentColor} shape={fx.homeClub.badgeShape} size="sm" />
+                      <div className="min-w-0">
+                        <p className={`font-display text-sm font-700 uppercase truncate ${fx.isHome ? "text-[#f5d37a]" : "text-[#f3f6f8]"}`}>{fx.homeClub.name}</p>
+                        <p className="text-[10px] text-[#8d99a6] uppercase tracking-[0.1em]">Home</p>
+                      </div>
+                    </div>
+                    <div className="text-center px-3">
+                      {fx.status === "PLAYED" || fx.status === "LIVE" ? (
+                        <p className="font-display text-3xl font-800 text-[#f5c86a] tabular-nums">{fx.homeGoals ?? 0} - {fx.awayGoals ?? 0}</p>
+                      ) : (
+                        <p className="font-display text-2xl font-800 text-[#8d99a6]">VS</p>
+                      )}
+                      <p className="text-[10px] text-[#8d99a6] mt-1">MW {fx.matchweek ?? "-"}</p>
+                    </div>
+                    <div className="flex items-center gap-3 min-w-0 justify-end">
+                      <div className="min-w-0 text-right">
+                        <p className={`font-display text-sm font-700 uppercase truncate ${!fx.isHome ? "text-[#f5d37a]" : "text-[#f3f6f8]"}`}>{fx.awayClub.name}</p>
+                        <p className="text-[10px] text-[#8d99a6] uppercase tracking-[0.1em]">Away</p>
+                      </div>
+                      <ClubBadge abbreviation={fx.awayClub.abbreviation} primaryColor={fx.awayClub.primaryColor} secondaryColor={fx.awayClub.secondaryColor} accentColor={fx.awayClub.accentColor} shape={fx.awayClub.badgeShape} size="sm" />
+                    </div>
+                  </div>
+                  <div className="mt-4 flex items-center justify-between gap-3 flex-wrap">
+                    <p className="text-[12px] text-[#98a6b3]">{fx.status === "LIVE" ? "Match is live now." : fx.status === "PLAYED" ? "Full time result recorded." : countdown ? `Countdown: ${countdown}` : "Awaiting schedule."}</p>
+                    <button className="btn-primary px-4 py-2.5 text-[12px]" onClick={() => router.push(`/dashboard/league/match/${fx.id}`)}>
+                      {fx.status === "LIVE" ? "Return to match" : fx.status === "PLAYED" ? "View match report" : "View match"}
+                    </button>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-3 text-[12px]">
+                  <div className="stat-block"><p className="stat-label">Competition</p><p className="mt-1 text-[#eef3f7] font-semibold">{nextFixture?.season?.name || "League"}</p></div>
+                  <div className="stat-block"><p className="stat-label">Kickoff</p><p className="mt-1 text-[#eef3f7] font-semibold">{kickoff ? kickoff.toLocaleString() : "TBD"}</p></div>
+                  <div className="stat-block"><p className="stat-label">Opponent</p><p className="mt-1 text-[#eef3f7] font-semibold">{opp.managerName || "No manager"} <span className={opp.isOnline ? "text-[#7ee6c3]" : "text-[#8d99a6]"}>· {opp.isOnline ? "Online" : "Offline"}</span></p></div>
+                  <div className="stat-block"><p className="stat-label">Readiness</p><p className="mt-1 text-[#eef3f7] font-semibold">{myReady ? "You ready" : "You not ready"} <span className="text-[#8d99a6]">/ {oppReady ? "Opp ready" : "Opp not ready"}</span></p></div>
+                  <div className="stat-block"><p className="stat-label">Your lineup</p><p className="mt-1 text-[#eef3f7] font-semibold">{fx.myLineupValid ? "Submitted" : "Not submitted"}</p></div>
+                  <div className="stat-block"><p className="stat-label">Venue</p><p className="mt-1 text-[#eef3f7] font-semibold">{fx.isHome ? "Home" : "Away"}</p></div>
+                </div>
+              </div>
+            );
+          })() : (
+            <p className="mt-5 text-sm text-[#98a6b3]">No fixture found yet. Open Fixtures to view the schedule.</p>
+          )}
+        </div>
+
         <div className="mt-8">
           <div className="flex items-end justify-between gap-4 mb-4">
             <div>
@@ -369,7 +462,8 @@ export default function DashboardPage() {
             </div>
             <p className="text-sm text-[#8d99a6] hidden md:block">Jump into the areas that move your club forward.</p>
           </div>
-          <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+          <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-5">
+            <QuickAction title="Fixtures" desc="Your match schedule, results and match lobby." onClick={() => router.push("/dashboard/fixtures")} icon="📅" />
             <QuickAction title="Free agents" desc="Scout and sign players without transfer fees." onClick={() => router.push("/dashboard/free-agents")} icon="◎" />
             <QuickAction title="Scouting" desc="Track pending reports and unlocked attributes." onClick={() => router.push("/dashboard/scouting")} icon="⌕" />
             <QuickAction title="Server chat" desc="Talk with managers in your league." onClick={() => router.push("/dashboard/chat")} icon="◬" />
