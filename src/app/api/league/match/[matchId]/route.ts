@@ -3,7 +3,7 @@ import { db } from "@/lib/db";
 import { ensureBootstrapped } from "@/lib/bootstrap";
 import { getCurrentUser } from "@/lib/session";
 import { logger } from "@/lib/logger";
-import { advanceMatchById, finishLiveMatchNow } from "@/lib/league";
+import { advanceMatchById, finishLiveMatchNow, tryKickoffScheduledMatch } from "@/lib/league";
 import { parseTacticsJson } from "@/lib/tactics";
 
 export async function GET(_request: Request, ctx: { params: Promise<{ matchId: string }> }) {
@@ -19,7 +19,8 @@ export async function GET(_request: Request, ctx: { params: Promise<{ matchId: s
     });
     if (!ownership) return NextResponse.json({ error: "NO_CLUB" }, { status: 400 });
 
-    // Advance on read so live matches progress when viewed/polled.
+    // Advance live matches / attempt scheduled kickoff on read (server-authoritative, idempotent).
+    await tryKickoffScheduledMatch(matchId).catch(() => {});
     await advanceMatchById(matchId).catch(() => {});
 
     const url = new URL(_request.url);

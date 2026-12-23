@@ -5,13 +5,51 @@ import { simulateMatch, createLiveState, advanceLiveMatch, finalizeReport, type 
 function newId() { return crypto.randomUUID(); }
 function clamp(n: number, min: number, max: number) { return Math.max(min, Math.min(max, n)); }
 
+function matchdayKickoff(seasonStart: Date, matchweek: number): Date {
+  // One matchday per day. Default kickoff 18:00:00 UTC.
+  const d = new Date(Date.UTC(seasonStart.getUTCFullYear(), seasonStart.getUTCMonth(), seasonStart.getUTCDate(), 18, 0, 0, 0));
+  d.setUTCDate(d.getUTCDate() + Math.max(0, matchweek - 1));
+  return d;
+}
+
+function defaultSeasonStart(): Date {
+  // Stable default: next day 18:00 UTC from "now" at creation time, but we store it on season.
+  const now = new Date();
+  const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), 18, 0, 0, 0));
+  d.setUTCDate(d.getUTCDate() + 1);
+  return d;
+}
+
 export async function ensureLeagueFixtures(seasonId: string): Promise<void> {
   const season = await db.leagueSeason.findUnique({ where: { id: seasonId }, include: { server: { include: { clubs: { orderBy: { sortOrder: 'asc' }, select: { id: true } } } } } });
   if (!season) return;
-  const existing = await db.leagueMatch.count({ where: { seasonId } });
-  if (existing > 0) return;
 
-  const clubIds = season.server.clubs.map(c => c.id);
+  // Ensure season has a startsAt (persisted schedule anchor).
+  let seasonStart = (season as any).startsAt as Date | null;
+  if (!seasonStart) {
+    seasonStart = defaultSeasonStart();
+    await db.leagueSeason.update({ where: { id: seasonId }, data: { startsAt: seasonStart } as any }).catch(() => {});
+  }
+
+  const existingCount = await db.leagueMatch.count({ where: { seasonId } });
+  if (existingCount > 0) {
+    // Backfill missing scheduledKickoffAt for existing fixtures (idempotent, no regeneration).
+    const missing = await db.leagueMatch.findMany({
+      where: { seasonId, scheduledKickoffAt: null as any },
+      select: { id: true, matchweek: true },
+      take: 500,
+    }).catch(() => [] as any[]);
+    for (const m of missing as any[]) {
+      if (!m.matchweek) continue;
+      await db.leagueMatch.update({
+        where: { id: m.id },
+        data: { scheduledKickoffAt: matchdayKickoff(seasonStart!, m.matchweek) } as any,
+      }).catch(() => {});
+    }
+    return;
+  }
+
+  const clubIds = season.server.clubs.map((c: any) => c.id);
   const ids = [...clubIds];
   if (ids.length % 2 === 1) ids.push('BYE');
   const n = ids.length;
@@ -33,26 +71,33 @@ export async function ensureLeagueFixtures(seasonId: string): Promise<void> {
   }
   const secondLeg = rounds.map((pairs) => pairs.map(([h, a]) => [a, h] as [string, string]));
 
-  const allRounds = [...rounds, ...secondLeg];
+  const allRounds = [...rounds, ...secondLeg]; // 18 matchdays for 10 clubs
   const rows: any[] = [];
   let matchweek = 1;
   for (const pairs of allRounds) {
     for (const [homeClubId, awayClubId] of pairs) {
       rows.push({
-        id: newId(),
+        id: `lm_${seasonId}_mw${matchweek}_${homeClubId}_${awayClubId}`.slice(0, 80),
         seasonId,
         serverId: season.serverId,
         homeClubId,
         awayClubId,
         status: 'SCHEDULED',
+        phase: 'PREMATCH',
         matchweek,
+        scheduledKickoffAt: matchdayKickoff(seasonStart!, matchweek),
       });
     }
     matchweek++;
   }
 
   for (let i = 0; i < rows.length; i += 50) {
-    await db.leagueMatch.createMany({ data: rows.slice(i, i + 50) });
+    try {
+      await db.leagueMatch.createMany({ data: rows.slice(i, i + 50) } as any);
+    } catch (e: any) {
+      // Idempotent safety: unique constraint means fixtures already exist for this slice.
+      if (e?.code !== 'P2002') throw e;
+    }
   }
 }
 
@@ -192,7 +237,11 @@ async function ensureSquadSnapshot(tx: any, matchId: string, home: any, away: an
   make(home, 'home');
   make(away, 'away');
   for (let i = 0; i < rows.length; i += 100) {
-    await tx.matchSquadPlayer.createMany({ data: rows.slice(i, i + 100), skipDuplicates: true });
+    try {
+      await tx.matchSquadPlayer.createMany({ data: rows.slice(i, i + 100) } as any);
+    } catch (e: any) {
+      if (e?.code !== 'P2002') throw e;
+    }
   }
 }
 
@@ -219,7 +268,12 @@ async function persistNewEvents(tx: any, matchId: string, state: LiveState, last
     metaJson: e.meta ? JSON.stringify(e.meta) : (e.tag ? JSON.stringify({ tag: e.tag }) : null),
   }));
   for (let i = 0; i < rows.length; i += 100) {
-    await tx.matchEvent.createMany({ data: rows.slice(i, i + 100), skipDuplicates: true });
+    try {
+      await tx.matchEvent.createMany({ data: rows.slice(i, i + 100) } as any);
+    } catch (e: any) {
+      // Idempotent safety for duplicate seq/event inserts.
+      if (e?.code !== 'P2002') throw e;
+    }
   }
   return newEvents.reduce((m: number, e: any) => Math.max(m, e.seq ?? 0), lastSeq);
 }
@@ -312,7 +366,7 @@ async function applyPendingCommands(tx: any, matchId: string, state: LiveState, 
   }
 }
 
-async function finalizePlayedMatch(tx: any, matchId: string, seasonId: string, report: MatchReport, state: LiveState, kickoffAt: Date | null) {
+async function finalizePlayedMatch(tx: any, matchId: string, seasonId: string, report: MatchReport, state: LiveState, kickoffAt: Date | null, alreadyPersistedSeq?: number) {
   const fresh = await tx.leagueMatch.findUnique({ where: { id: matchId } });
   if (!fresh || fresh.status === 'PLAYED') return false;
 
@@ -339,7 +393,27 @@ async function finalizePlayedMatch(tx: any, matchId: string, seasonId: string, r
     } as any,
   });
 
-  await persistNewEvents(tx, matchId, state, (fresh as any).lastEventSeq ?? 0);
+  // Completion notifications (idempotent best effort)
+  try {
+    if (!(fresh as any).completedNotifiedAt) {
+      const [homeOwner, awayOwner] = await Promise.all([
+        tx.clubOwnership.findUnique({ where: { clubId: fresh.homeClubId }, select: { userId: true } }),
+        tx.clubOwnership.findUnique({ where: { clubId: fresh.awayClubId }, select: { userId: true } }),
+      ]);
+      const [homeClub, awayClub] = await Promise.all([
+        tx.club.findUnique({ where: { id: fresh.homeClubId }, select: { name: true } }),
+        tx.club.findUnique({ where: { id: fresh.awayClubId }, select: { name: true } }),
+      ]);
+      const title = 'Match completed';
+      const msg = `FT: ${homeClub?.name || 'Home'} ${report.homeGoals}-${report.awayGoals} ${awayClub?.name || 'Away'} (MW ${fresh.matchweek ?? '-'}).`;
+      if (homeOwner?.userId) await tx.notification.create({ data: { id: newId(), userId: homeOwner.userId, type: 'MATCH_COMPLETED', title, message: msg, data: JSON.stringify({ matchId: fresh.id, matchweek: fresh.matchweek }), read: false } as any }).catch(() => {});
+      if (awayOwner?.userId) await tx.notification.create({ data: { id: newId(), userId: awayOwner.userId, type: 'MATCH_COMPLETED', title, message: msg, data: JSON.stringify({ matchId: fresh.id, matchweek: fresh.matchweek }), read: false } as any }).catch(() => {});
+      await tx.leagueMatch.update({ where: { id: fresh.id }, data: { completedNotifiedAt: new Date() } as any }).catch(() => {});
+    }
+  } catch {}
+
+  const prevSeq = alreadyPersistedSeq ?? ((fresh as any).lastEventSeq ?? 0);
+  await persistNewEvents(tx, matchId, state, prevSeq);
   await persistPlayerStats(tx, matchId, state);
 
   const [homeRow, awayRow] = await Promise.all([
@@ -413,56 +487,20 @@ export async function startNextMatchweek(serverId: string): Promise<{ ok: boolea
   const matches = await db.leagueMatch.findMany({
     where: { seasonId: season.id, status: 'SCHEDULED', matchweek: next.matchweek },
     orderBy: { id: 'asc' },
+    select: { id: true },
   });
   if (matches.length === 0) return { ok: true, started: 0, matchweek: next.matchweek };
 
-  const kickoffAt = new Date();
   let started = 0;
+  let firstError: string | undefined;
   for (const match of matches) {
-    const ok = await db.$transaction(async (tx) => {
-      const fresh = await tx.leagueMatch.findUnique({ where: { id: match.id } });
-      if (!fresh || fresh.status !== 'SCHEDULED') return false;
-      const [home, away] = await Promise.all([getSimTeam(tx, fresh.homeClubId), getSimTeam(tx, fresh.awayClubId)]);
-      if (!home || !away) return false;
-      const seedKey = `${season.id}-${fresh.id}-${fresh.matchweek}`;
-      let state = createLiveState(seedKey);
-      (state as any).lastHomeTacticsHash = home.tacticsJson || '{}';
-      (state as any).lastAwayTacticsHash = away.tacticsJson || '{}';
-      // init lineups on pitch
-      state = advanceLiveMatch(state, home as any, away as any, 1, seedKey); // kickoff + first minute
-      const report = finalizeReport(home as any, away as any, state);
-      await ensureSquadSnapshot(tx, fresh.id, home, away);
-      const lastEventSeq = await persistNewEvents(tx, fresh.id, state, 0);
-      await persistPlayerStats(tx, fresh.id, state);
-      await tx.leagueMatch.update({
-        where: { id: fresh.id },
-        data: {
-          status: 'LIVE' as any,
-          phase: 'FIRST_HALF',
-          kickoffAt,
-          currentMinute: state.minute,
-          homeGoals: report.homeGoals,
-          awayGoals: report.awayGoals,
-          homeShots: report.homeShots,
-          awayShots: report.awayShots,
-          homeOnTarget: report.homeOnTarget,
-          awayOnTarget: report.awayOnTarget,
-          homePossession: report.homePossession,
-          awayPossession: report.awayPossession,
-          homeTacticsJson: home.tacticsJson || '{}',
-          awayTacticsJson: away.tacticsJson || '{}',
-          liveState: serializeLiveState(state),
-          report: JSON.stringify({ ...report, status: 'LIVE' }),
-          simulationSeed: state.seed,
-          simulationVersion: 2,
-          lastEventSeq,
-          homeManagerId: (home as any).managerId ?? null,
-          awayManagerId: (away as any).managerId ?? null,
-        } as any,
-      });
-      return true;
-    });
-    if (ok) started++;
+    const r = await tryKickoffScheduledMatch(match.id, { force: true }).catch((e: any) => ({ ok: false, error: e?.message || 'Kickoff failed.' }));
+    if ((r as any)?.started) started++;
+    else if (!firstError && (r as any)?.error) firstError = (r as any).error;
+  }
+
+  if (started === 0 && firstError) {
+    return { ok: false, started: 0, matchweek: next.matchweek, error: firstError };
   }
 
   return { ok: true, started, matchweek: next.matchweek };
@@ -520,7 +558,7 @@ export async function advanceMatchById(matchId: string, opts?: { forceToEnd?: bo
     await persistPlayerStats(tx, fresh.id, state);
 
     if (state.finished || nextMinute >= 90) {
-      await finalizePlayedMatch(tx, fresh.id, fresh.seasonId, { ...report, status: 'PLAYED', currentMinute: 90 }, { ...state, finished: true, minute: 90 }, (fresh as any).kickoffAt ?? null);
+      await finalizePlayedMatch(tx, fresh.id, fresh.seasonId, { ...report, status: 'PLAYED', currentMinute: 90 }, { ...state, finished: true, minute: 90 }, (fresh as any).kickoffAt ?? null, lastEventSeq);
       const remaining = await tx.leagueMatch.count({ where: { seasonId: fresh.seasonId, status: { in: ['SCHEDULED', 'LIVE'] as any } } });
       if (remaining === 0) {
         await tx.leagueSeason.update({ where: { id: fresh.seasonId }, data: { status: 'COMPLETED' } });
@@ -612,4 +650,245 @@ export async function simulateNextMatchweek(serverId: string, opts?: { finishLiv
 
 export async function finishLiveMatchNow(matchId: string) {
   return advanceMatchById(matchId, { forceToEnd: true });
+}
+
+
+function hasValidSavedLineup(team: any): boolean {
+  const slots = team?.slots || [];
+  const starters = slots.filter((s: any) => s.slotType === 'STARTER');
+  if (starters.length !== 11) return false;
+  const playerIds = new Set((team?.players || []).map((p: any) => p.id));
+  // must have a GK and all starters belong to club
+  const hasGk = starters.some((s: any) => String(s.position || '').toUpperCase() === 'GK');
+  if (!hasGk) return false;
+  return starters.every((s: any) => playerIds.has(s.playerId));
+}
+
+function buildLineupSnapshot(team: any) {
+  const starters = (team.slots || []).filter((s: any) => s.slotType === 'STARTER').sort((a: any, b: any) => a.slotIndex - b.slotIndex);
+  const bench = (team.slots || []).filter((s: any) => s.slotType === 'BENCH').sort((a: any, b: any) => a.slotIndex - b.slotIndex);
+  const byId = new Map((team.players || []).map((p: any) => [p.id, p]));
+  return {
+    formation: team.formation || '4-3-3',
+    tacticsJson: team.tacticsJson || '{}',
+    managerId: team.managerId ?? null,
+    starters: starters.map((s: any) => {
+      const p: any = byId.get(s.playerId);
+      return { playerId: s.playerId, slotIndex: s.slotIndex, position: s.position, name: p?.name ?? null, ovr: p?.ovr ?? null };
+    }),
+    bench: bench.map((s: any) => {
+      const p: any = byId.get(s.playerId);
+      return { playerId: s.playerId, slotIndex: s.slotIndex, position: s.position, name: p?.name ?? null, ovr: p?.ovr ?? null };
+    }),
+  };
+}
+
+async function ensureMatchNotifications(matchId: string) {
+  const match = await db.leagueMatch.findUnique({
+    where: { id: matchId },
+    include: {
+      homeClub: { include: { ownership: { select: { userId: true } } } },
+      awayClub: { include: { ownership: { select: { userId: true } } } },
+      season: { select: { name: true } },
+    },
+  }) as any;
+  if (!match) return;
+  const homeUserId = match.homeClub?.ownership?.userId;
+  const awayUserId = match.awayClub?.ownership?.userId;
+  const now = new Date();
+  const kickoff = match.scheduledKickoffAt ? new Date(match.scheduledKickoffAt) : null;
+  const titleBase = `Matchday ${match.matchweek ?? ''}`.trim();
+
+  // Pre-match notification (once)
+  if (!match.preMatchNotifiedAt && kickoff) {
+    const msUntil = kickoff.getTime() - now.getTime();
+    if (msUntil <= 24 * 60 * 60 * 1000 && msUntil > -60 * 60 * 1000) {
+      const bodyHome = `${titleBase}: ${match.homeClub.name} vs ${match.awayClub.name} is scheduled for ${kickoff.toLocaleString()}. Prepare your lineup.`;
+      const bodyAway = `${titleBase}: ${match.awayClub.name} @ ${match.homeClub.name} is scheduled for ${kickoff.toLocaleString()}. Prepare your lineup.`;
+      if (homeUserId) await db.notification.create({ data: { id: newId(), userId: homeUserId, type: 'FIXTURE_UPCOMING', title: 'Upcoming fixture', message: bodyHome, data: JSON.stringify({ matchId: match.id, matchweek: match.matchweek }), read: false } as any }).catch(() => {});
+      if (awayUserId) await db.notification.create({ data: { id: newId(), userId: awayUserId, type: 'FIXTURE_UPCOMING', title: 'Upcoming fixture', message: bodyAway, data: JSON.stringify({ matchId: match.id, matchweek: match.matchweek }), read: false } as any }).catch(() => {});
+      await db.leagueMatch.update({ where: { id: match.id }, data: { preMatchNotifiedAt: now } as any }).catch(() => {});
+    }
+  }
+
+  // Kickoff reminder (once, when within 15 min or started)
+  if (!match.kickoffNotifiedAt && kickoff) {
+    const msUntil = kickoff.getTime() - now.getTime();
+    if (msUntil <= 15 * 60 * 1000 && msUntil > -60 * 60 * 1000) {
+      const msg = `${titleBase}: ${match.homeClub.name} vs ${match.awayClub.name} kickoff is near. Confirm your lineup and be ready.`;
+      if (homeUserId) await db.notification.create({ data: { id: newId(), userId: homeUserId, type: 'FIXTURE_KICKOFF_SOON', title: 'Kickoff reminder', message: msg, data: JSON.stringify({ matchId: match.id }), read: false } as any }).catch(() => {});
+      if (awayUserId) await db.notification.create({ data: { id: newId(), userId: awayUserId, type: 'FIXTURE_KICKOFF_SOON', title: 'Kickoff reminder', message: msg, data: JSON.stringify({ matchId: match.id }), read: false } as any }).catch(() => {});
+      await db.leagueMatch.update({ where: { id: match.id }, data: { kickoffNotifiedAt: now } as any }).catch(() => {});
+    }
+  }
+}
+
+export async function ensureFixtureNotificationsForServer(serverId: string) {
+  const season = await db.leagueSeason.findFirst({ where: { serverId, isCurrent: true }, select: { id: true } });
+  if (!season) return;
+  const upcoming = await db.leagueMatch.findMany({
+    where: { seasonId: season.id, status: 'SCHEDULED' as any },
+    select: { id: true },
+    orderBy: [{ matchweek: 'asc' }, { scheduledKickoffAt: 'asc' }],
+    take: 20,
+  }).catch(() => [] as any[]);
+  for (const m of upcoming) {
+    await ensureMatchNotifications(m.id).catch(() => {});
+  }
+}
+
+export async function tryKickoffScheduledMatch(matchId: string, opts?: { force?: boolean }): Promise<{ ok: boolean; started?: boolean; reason?: string; error?: string }> {
+  return await db.$transaction(async (tx) => {
+    const match = await tx.leagueMatch.findUnique({ where: { id: matchId } }) as any;
+    if (!match) return { ok: false, error: 'Match not found.' };
+    if (match.status === 'PLAYED') return { ok: true, started: false, reason: 'already_played' };
+    if (match.status === 'LIVE') return { ok: true, started: false, reason: 'already_live' };
+    if (match.status !== 'SCHEDULED') return { ok: false, error: 'Match is not scheduled.' };
+
+    const now = new Date();
+    const scheduled = match.scheduledKickoffAt ? new Date(match.scheduledKickoffAt) : null;
+    const bothReady = !!match.homeReady && !!match.awayReady;
+
+    // Determine if kickoff should happen now.
+    let shouldKick = !!opts?.force;
+    if (!shouldKick && bothReady) {
+      // Both managers ready => short synchronized countdown, then kick off automatically.
+      if (!match.kickoffAt) {
+        const target = new Date(now.getTime() + 30_000); // 30s synchronized countdown
+        await tx.leagueMatch.update({ where: { id: match.id }, data: { kickoffAt: target } as any });
+        return { ok: true, started: false, reason: 'countdown' };
+      } else {
+        const target = new Date(match.kickoffAt);
+        if (target.getTime() <= now.getTime()) shouldKick = true;
+        else return { ok: true, started: false, reason: 'countdown' };
+      }
+    }
+    if (!shouldKick && scheduled && scheduled.getTime() <= now.getTime()) {
+      shouldKick = true; // scheduled kickoff time passed - auto kickoff with saved lineups
+    }
+    if (!shouldKick) return { ok: true, started: false, reason: 'not_due' };
+
+    const [home, away] = await Promise.all([getSimTeam(tx, match.homeClubId), getSimTeam(tx, match.awayClubId)]);
+    if (!home || !away) return { ok: false, error: 'Teams not found.' };
+
+    const homeValid = hasValidSavedLineup(home);
+    const awayValid = hasValidSavedLineup(away);
+
+    // If scheduled time passed but a lineup is missing, reschedule (never silently generate XI).
+    if (!homeValid || !awayValid) {
+      if (opts?.force) {
+        return { ok: false, error: !homeValid && !awayValid ? 'Both clubs must save a valid lineup before kickoff.' : !homeValid ? 'Home club has no valid saved lineup.' : 'Away club has no valid saved lineup.' };
+      }
+      const next = new Date(now.getTime() + 24 * 60 * 60 * 1000);
+      next.setUTCMinutes(0, 0, 0);
+      next.setUTCHours(18, 0, 0, 0);
+      const reason = !homeValid && !awayValid ? 'Both clubs missing valid saved lineups at kickoff.' : !homeValid ? 'Home club missing valid saved lineup at kickoff.' : 'Away club missing valid saved lineup at kickoff.';
+      await tx.leagueMatch.update({
+        where: { id: match.id },
+        data: {
+          scheduledKickoffAt: next,
+          kickoffAt: null,
+          homeReady: false,
+          awayReady: false,
+          homeReadyAt: null,
+          awayReadyAt: null,
+          rescheduledReason: reason,
+        } as any,
+      });
+      // Notify managers
+      const [homeOwner, awayOwner] = await Promise.all([
+        tx.clubOwnership.findUnique({ where: { clubId: match.homeClubId }, select: { userId: true } }),
+        tx.clubOwnership.findUnique({ where: { clubId: match.awayClubId }, select: { userId: true } }),
+      ]);
+      const msg = `Matchday ${match.matchweek ?? ''} was rescheduled because a valid saved lineup was missing. New kickoff: ${next.toLocaleString()}.`;
+      if (homeOwner?.userId) await tx.notification.create({ data: { id: newId(), userId: homeOwner.userId, type: 'FIXTURE_RESCHEDULED', title: 'Fixture rescheduled', message: msg, data: JSON.stringify({ matchId: match.id }), read: false } as any }).catch(() => {});
+      if (awayOwner?.userId) await tx.notification.create({ data: { id: newId(), userId: awayOwner.userId, type: 'FIXTURE_RESCHEDULED', title: 'Fixture rescheduled', message: msg, data: JSON.stringify({ matchId: match.id }), read: false } as any }).catch(() => {});
+      return { ok: true, started: false, reason: 'rescheduled_missing_lineup' };
+    }
+
+    // Lock + start
+    await tx.leagueSeason.updateMany({ where: { id: match.seasonId, status: 'PRESEASON' as any }, data: { status: 'ACTIVE' } as any }).catch(() => {});
+    const seedKey = `${match.seasonId}-${match.id}-${match.matchweek}`;
+    let state = createLiveState(seedKey);
+    (state as any).lastHomeTacticsHash = home.tacticsJson || '{}';
+    (state as any).lastAwayTacticsHash = away.tacticsJson || '{}';
+    state = advanceLiveMatch(state, home as any, away as any, 1, seedKey); // kickoff + first minute
+    const report = finalizeReport(home as any, away as any, state);
+    await ensureSquadSnapshot(tx, match.id, home, away);
+    const lastEventSeq = await persistNewEvents(tx, match.id, state, 0);
+    await persistPlayerStats(tx, match.id, state);
+
+    const kickoffAt = new Date();
+    await tx.leagueMatch.update({
+      where: { id: match.id },
+      data: {
+        status: 'LIVE' as any,
+        phase: 'FIRST_HALF',
+        kickoffAt,
+        currentMinute: state.minute,
+        homeGoals: report.homeGoals,
+        awayGoals: report.awayGoals,
+        homeShots: report.homeShots,
+        awayShots: report.awayShots,
+        homeOnTarget: report.homeOnTarget,
+        awayOnTarget: report.awayOnTarget,
+        homePossession: report.homePossession,
+        awayPossession: report.awayPossession,
+        homeTacticsJson: home.tacticsJson || '{}',
+        awayTacticsJson: away.tacticsJson || '{}',
+        homeFormation: home.formation || '4-3-3',
+        awayFormation: away.formation || '4-3-3',
+        homeManagerId: (home as any).managerId ?? null,
+        awayManagerId: (away as any).managerId ?? null,
+        homeLineupSnapshot: JSON.stringify(buildLineupSnapshot(home)),
+        awayLineupSnapshot: JSON.stringify(buildLineupSnapshot(away)),
+        lockedAt: kickoffAt,
+        liveState: serializeLiveState(state),
+        report: JSON.stringify({ ...report, status: 'LIVE' }),
+        simulationSeed: state.seed,
+        simulationVersion: 2,
+        lastEventSeq,
+        rescheduledReason: null,
+      } as any,
+    });
+
+    // Notify both managers
+    const [homeOwner, awayOwner] = await Promise.all([
+      tx.clubOwnership.findUnique({ where: { clubId: match.homeClubId }, select: { userId: true } }),
+      tx.clubOwnership.findUnique({ where: { clubId: match.awayClubId }, select: { userId: true } }),
+    ]);
+    const msg = `Matchday ${match.matchweek ?? ''} is live: ${home.name} vs ${away.name}.`;
+    if (homeOwner?.userId) await tx.notification.create({ data: { id: newId(), userId: homeOwner.userId, type: 'MATCH_LIVE', title: 'Match is live', message: msg, data: JSON.stringify({ matchId: match.id }), read: false } as any }).catch(() => {});
+    if (awayOwner?.userId) await tx.notification.create({ data: { id: newId(), userId: awayOwner.userId, type: 'MATCH_LIVE', title: 'Match is live', message: msg, data: JSON.stringify({ matchId: match.id }), read: false } as any }).catch(() => {});
+
+    return { ok: true, started: true, reason: 'started' };
+  });
+}
+
+export async function ensureScheduledKickoffsForServer(serverId: string) {
+  const season = await db.leagueSeason.findFirst({ where: { serverId, isCurrent: true }, select: { id: true } });
+  if (!season) return { started: 0, checked: 0 };
+  await ensureLeagueFixtures(season.id);
+
+  const now = new Date();
+  const due = await db.leagueMatch.findMany({
+    where: {
+      seasonId: season.id,
+      status: 'SCHEDULED' as any,
+      OR: [
+        { scheduledKickoffAt: { lte: now } as any },
+        { AND: [{ homeReady: true } as any, { awayReady: true } as any] },
+      ],
+    } as any,
+    select: { id: true },
+    orderBy: [{ matchweek: 'asc' }, { scheduledKickoffAt: 'asc' }],
+    take: 20,
+  }).catch(() => [] as any[]);
+
+  let started = 0;
+  for (const m of due) {
+    const r = await tryKickoffScheduledMatch(m.id).catch(() => null);
+    if (r?.started) started++;
+  }
+  return { started, checked: due.length };
 }

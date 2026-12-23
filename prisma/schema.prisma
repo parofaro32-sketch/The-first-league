@@ -159,6 +159,7 @@ model Lineup {
   club      Club         @relation(fields: [clubId], references: [id], onDelete: Cascade)
   formation String
   tacticsJson String     @default("{}")
+  captainPlayerId String?
   updatedAt DateTime     @updatedAt
   createdAt DateTime     @default(now())
   slots     LineupSlot[]
@@ -500,6 +501,7 @@ model LeagueSeason {
   name      String
   status    String   @default("PRESEASON") // PRESEASON, ACTIVE, COMPLETED
   isCurrent Boolean  @default(true)
+  startsAt  DateTime?
   createdAt DateTime @default(now())
   standings LeagueStanding[]
   matches   LeagueMatch[]
@@ -546,6 +548,7 @@ model LeagueMatch {
   phase        String       @default("PREMATCH")
   playedAt     DateTime?
   matchweek    Int?
+  scheduledKickoffAt DateTime?
   kickoffAt    DateTime?
   currentMinute Int         @default(0)
   homeShots    Int?
@@ -562,6 +565,24 @@ model LeagueMatch {
   simulationVersion Int      @default(1)
   lastEventSeq Int          @default(0)
   resultProcessedAt DateTime?
+  // Pre-match / lobby / readiness
+  homeReady    Boolean      @default(false)
+  awayReady    Boolean      @default(false)
+  homeReadyAt  DateTime?
+  awayReadyAt  DateTime?
+  homeLastSeenAt DateTime?
+  awayLastSeenAt DateTime?
+  homeCaptainPlayerId String?
+  awayCaptainPlayerId String?
+  homeFormation String?
+  awayFormation String?
+  homeLineupSnapshot String?
+  awayLineupSnapshot String?
+  lockedAt     DateTime?
+  preMatchNotifiedAt DateTime?
+  kickoffNotifiedAt  DateTime?
+  completedNotifiedAt DateTime?
+  rescheduledReason String?
   createdAt    DateTime     @default(now())
   events       MatchEvent[]
   commands     MatchCommand[]
@@ -570,6 +591,7 @@ model LeagueMatch {
 
   @@unique([seasonId, homeClubId, awayClubId, matchweek])
   @@index([seasonId, status])
+  @@index([seasonId, scheduledKickoffAt])
   @@index([serverId])
   @@index([homeClubId])
   @@index([awayClubId])

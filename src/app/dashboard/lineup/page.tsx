@@ -42,6 +42,7 @@ type LineupBackup = {
   clubId: string;
   formation: string;
   tactics?: TacticsConfig;
+  captainPlayerId?: string | null;
   starters: Array<{ slotIndex: number; playerId: string; customX: number | null; customY: number | null }>;
   bench: Array<{ slotIndex: number; playerId: string }>;
   savedAt: number;
@@ -62,7 +63,7 @@ function loadLineupBackup(clubId: string): LineupBackup | null {
   }
 }
 
-function saveLineupBackup(clubId: string, formation: string, starters: StarterAssignment[], bench: BenchAssignment[], tactics?: TacticsConfig) {
+function saveLineupBackup(clubId: string, formation: string, starters: StarterAssignment[], bench: BenchAssignment[], tactics?: TacticsConfig, captainPlayerId?: string | null) {
   if (typeof window === "undefined") return;
   try {
     const payload: LineupBackup = {
@@ -126,6 +127,7 @@ export default function LineupEditorPage() {
   const [formationId, setFormationId] = useState(DEFAULT_FORMATION_ID);
   const [tactics, setTactics] = useState<TacticsConfig>({ ...DEFAULT_TACTICS });
   const [tacticsTab, setTacticsTab] = useState<"formation" | "tactics">("formation");
+  const [captainPlayerId, setCaptainPlayerId] = useState<string | null>(null);
   const [starters, setStarters] = useState<StarterAssignment[]>([]);
   const [bench, setBench] = useState<BenchAssignment[]>([]);
   const [selection, setSelection] = useState<Selection>(null);
@@ -251,6 +253,7 @@ export default function LineupEditorPage() {
     let finalStarters = starterSlots;
     let finalBench = benchSlots;
     let finalTactics = normalizeTactics((data.lineup as any)?.tactics || DEFAULT_TACTICS);
+    let finalCaptain: string | null = (data.lineup as any)?.captainPlayerId ?? null;
     let restoredFromBackup = false;
 
     // No-DB fallback: restore last saved lineup from local backup when server state
@@ -286,12 +289,16 @@ export default function LineupEditorPage() {
           const serverTactics = JSON.stringify(normalizeTactics((data.lineup as any)?.tactics || DEFAULT_TACTICS));
           const backupTactics = JSON.stringify(normalizeTactics(backup.tactics || (data.lineup as any)?.tactics || DEFAULT_TACTICS));
           const tacticsDiffer = serverTactics !== backupTactics;
+          const captainDiffer = ((data.lineup as any)?.captainPlayerId ?? null) !== (backup.captainPlayerId ?? null);
 
-          if (serverSig !== backupSig || tacticsDiffer) {
+          if (serverSig !== backupSig || tacticsDiffer || captainDiffer) {
             finalFormation = serverSig !== backupSig ? backupFormation.id : finalFormation;
             finalStarters = serverSig !== backupSig ? backupStarters : finalStarters;
             finalBench = serverSig !== backupSig ? backupBench : finalBench;
             finalTactics = normalizeTactics(backup.tactics || finalTactics);
+            if (backup.captainPlayerId === null || typeof backup.captainPlayerId === "string") {
+              finalCaptain = backup.captainPlayerId ?? finalCaptain;
+            }
             restoredFromBackup = true;
           }
         }
@@ -304,6 +311,7 @@ export default function LineupEditorPage() {
     setFormationId(finalFormation);
     setStarters(finalStarters);
     setBench(finalBench);
+    setCaptainPlayerId(finalCaptain);
     setSelection(null);
     setDirty(false);
 
@@ -320,6 +328,7 @@ export default function LineupEditorPage() {
             body: JSON.stringify({
               formation: finalFormation,
               tactics: finalTactics,
+              captainPlayerId: finalCaptain,
               starters: finalStarters.map((s) => ({ slotIndex: s.slotIndex, playerId: s.playerId, customX: s.customX, customY: s.customY })),
               bench: finalBench.map((b, idx) => ({ slotIndex: idx, playerId: b.playerId })),
             }),
@@ -356,9 +365,14 @@ export default function LineupEditorPage() {
     const allIds = new Set((payload.players || []).map((p) => p.id));
     if (starters.some((s) => !s.playerId || !allIds.has(s.playerId))) return;
     try {
-      saveLineupBackup(payload.club.id, formationId, starters, bench, tactics);
+      saveLineupBackup(payload.club.id, formationId, starters, bench, tactics, captainPlayerId);
     } catch {}
-  }, [loading, payload?.club?.id, payload?.players, formationId, starters, bench, tactics]);
+  }, [loading, payload?.club?.id, payload?.players, formationId, starters, bench, tactics, captainPlayerId]);
+
+  useEffect(() => {
+    if (!captainPlayerId) return;
+    if (!starters.some((s) => s.playerId === captainPlayerId)) setCaptainPlayerId(null);
+  }, [starters, captainPlayerId]);
 
   function handleFormationChange(newFormationId: string) {
     const next = getFormation(newFormationId);
@@ -658,7 +672,7 @@ export default function LineupEditorPage() {
       setDirty(false);
       setNotice({ type: "success", text: "Lineup saved successfully." });
       void import("@/lib/client-recovery").then((m) => m.fetchAndStoreStateBackup()).catch(() => {});
-      try { if (payload?.club?.id) saveLineupBackup(payload.club.id, formationId, starters, bench, tactics); } catch {}
+      try { if (payload?.club?.id) saveLineupBackup(payload.club.id, formationId, starters, bench, tactics, captainPlayerId); } catch {}
       // Refresh to reflect persisted state
       setPayload((prev) => prev ? {
         ...prev,
@@ -766,6 +780,22 @@ export default function LineupEditorPage() {
                   ))}
                 </select>
               </div>
+              <div className="flex items-center gap-3 rounded-xl border border-white/10 bg-black/25 px-4 py-3">
+                <label className="stat-label" htmlFor="captain-select">Captain</label>
+                <select
+                  id="captain-select"
+                  className="bg-transparent text-sm font-semibold text-[#f3f6f8] outline-none cursor-pointer max-w-[180px]"
+                  value={captainPlayerId || ""}
+                  onChange={(e) => { setCaptainPlayerId(e.target.value || null); setDirty(true); }}
+                >
+                  <option value="" style={{ color: "#111" }}>Select captain</option>
+                  {starters.map((st) => {
+                    const p = playersById.get(st.playerId);
+                    if (!p) return null;
+                    return <option key={st.playerId} value={st.playerId} style={{ color: "#111" }}>{p.name}</option>;
+                  })}
+                </select>
+              </div>
               <button className="btn-secondary px-4 py-3 text-[12px]" onClick={resetPositions} type="button">Reset positions</button>
               <button className="btn-primary px-5 py-3 text-[12px]" onClick={saveLineup} disabled={saving}>
                 {saving ? "Saving..." : dirty ? "Save lineup •" : "Save lineup"}
@@ -786,6 +816,10 @@ export default function LineupEditorPage() {
           <div className="stat-block">
             <p className="stat-label">Bench</p>
             <p className="stat-value mt-2">{bench.length}<span className="text-[#6f7c8a] text-xl">/{Math.max(0, (payload?.players.length ?? 0) - 11)}</span></p>
+          </div>
+          <div className="stat-block">
+            <p className="stat-label">Captain</p>
+            <p className="stat-value mt-2 text-[1.1rem] truncate">{captainPlayerId ? (playersById.get(captainPlayerId)?.name || "Selected") : "Not set"}</p>
           </div>
           <div className="stat-block">
             <p className="stat-label">Status</p>

@@ -107,10 +107,11 @@ export async function GET() {
         ? {
             formation: lineup.formation,
             tactics: parseTacticsJson((lineup as any).tacticsJson),
+            captainPlayerId: (lineup as any).captainPlayerId ?? null,
             updatedAt: lineup.updatedAt,
             slots,
           }
-        : { formation: "4-3-3", tactics: parseTacticsJson("{}"), updatedAt: new Date().toISOString(), slots },
+        : { formation: "4-3-3", tactics: parseTacticsJson("{}"), captainPlayerId: null, updatedAt: new Date().toISOString(), slots },
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
@@ -130,6 +131,7 @@ export async function POST(request: Request) {
     const startersInput = Array.isArray(body?.starters) ? (body.starters as StarterInput[]) : null;
     const benchInput = Array.isArray(body?.bench) ? (body.bench as BenchInput[]) : null;
     const tacticsJson = tacticsToJson(normalizeTactics(body?.tactics));
+    const captainPlayerId = typeof body?.captainPlayerId === "string" && body.captainPlayerId ? body.captainPlayerId : null;
 
     if (!formationId || !startersInput || !benchInput) {
       return NextResponse.json({ error: "Invalid lineup payload." }, { status: 400 });
@@ -243,6 +245,11 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Starting XI must contain exactly one goalkeeper." }, { status: 400 });
     }
 
+    // Captain must be in starting XI (if provided)
+    if (captainPlayerId && !startersInput.some((s) => s.playerId === captainPlayerId)) {
+      return NextResponse.json({ error: "Captain must be selected from the starting XI." }, { status: 400 });
+    }
+
     // Build slot payloads
     const starterSlots = startersInput.map((s) => {
       const slotDef = formation.slots.find((fs) => fs.slotIndex === s.slotIndex)!;
@@ -273,8 +280,8 @@ export async function POST(request: Request) {
     const saved = await db.$transaction(async (tx) => {
       const lineup = await tx.lineup.upsert({
         where: { clubId: ownership.club.id },
-        update: { formation: formation.id, tacticsJson } as any,
-        create: { clubId: ownership.club.id, formation: formation.id, tacticsJson } as any,
+        update: { formation: formation.id, tacticsJson, captainPlayerId } as any,
+        create: { clubId: ownership.club.id, formation: formation.id, tacticsJson, captainPlayerId } as any,
         select: { id: true },
       });
 
@@ -293,16 +300,57 @@ export async function POST(request: Request) {
 
       const updated = await tx.lineup.findUnique({
         where: { id: lineup.id },
-        select: { formation: true, updatedAt: true, tacticsJson: true } as any,
+        select: { formation: true, updatedAt: true, tacticsJson: true, captainPlayerId: true } as any,
       });
       return updated;
     });
+
+    // Notify opponent for next scheduled fixture (idempotent-ish, best effort).
+    try {
+      const nextMatch: any = await (db.leagueMatch as any).findFirst({
+        where: {
+          status: "SCHEDULED",
+          OR: [{ homeClubId: ownership.club.id }, { awayClubId: ownership.club.id }],
+        },
+        orderBy: [{ scheduledKickoffAt: "asc" }, { matchweek: "asc" }],
+        select: { id: true, homeClubId: true, awayClubId: true, matchweek: true },
+      });
+      if (nextMatch) {
+        const opponentClubId = nextMatch.homeClubId === ownership.club.id ? nextMatch.awayClubId : nextMatch.homeClubId;
+        const oppOwner = await db.clubOwnership.findUnique({ where: { clubId: opponentClubId }, select: { userId: true } });
+        if (oppOwner?.userId) {
+          const existing: any = await (db.notification as any).findFirst({
+            where: {
+              userId: oppOwner.userId,
+              type: "OPPONENT_LINEUP_SUBMITTED",
+              data: { contains: nextMatch.id },
+            },
+            select: { id: true, createdAt: true },
+            orderBy: { createdAt: "desc" },
+          }).catch(() => null);
+          const recent = existing && (Date.now() - new Date(existing.createdAt).getTime() < 6 * 60 * 60 * 1000);
+          if (!recent) {
+            await db.notification.create({
+              data: {
+                userId: oppOwner.userId,
+                type: "OPPONENT_LINEUP_SUBMITTED" as any,
+                title: "Opponent lineup updated",
+                message: `Your opponent has saved their lineup for Matchweek ${nextMatch.matchweek ?? ""}.`,
+                data: JSON.stringify({ matchId: nextMatch.id, matchweek: nextMatch.matchweek ?? null }),
+                read: false,
+              } as any,
+            }).catch(() => {});
+          }
+        }
+      }
+    } catch {}
 
     return NextResponse.json({
       ok: true,
       lineup: {
         formation: saved?.formation ?? formation.id,
         tactics: parseTacticsJson((saved as any)?.tacticsJson ?? tacticsJson),
+        captainPlayerId: (saved as any)?.captainPlayerId ?? captainPlayerId ?? null,
         updatedAt: saved?.updatedAt ?? new Date().toISOString(),
       },
     });

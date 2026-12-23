@@ -91,6 +91,16 @@ export default function MatchPage() {
   const [subOut, setSubOut] = useState("");
   const [subIn, setSubIn] = useState("");
   const [subBusy, setSubBusy] = useState(false);
+  const [lobby, setLobby] = useState<any>(null);
+  const [readyBusy, setReadyBusy] = useState(false);
+
+  const loadLobby = useCallback(async () => {
+    try {
+      const res = await fetch(`/api/league/match/${matchId}/lobby`, { cache: "no-store" });
+      const json = await res.json().catch(() => ({}));
+      if (res.ok) setLobby(json);
+    } catch {}
+  }, [matchId]);
 
   const load = useCallback(async (silent = false) => {
     if (!silent) setError(null);
@@ -107,6 +117,7 @@ export default function MatchPage() {
       // Initialize tactics from my club (only when not dirty locally)
       const myTactics = payload.role === "home" ? payload.homeClub?.tactics : payload.role === "away" ? payload.awayClub?.tactics : null;
       if (myTactics && !tacticsDirty) setTactics(normalizeTactics(myTactics));
+      if ((payload.match as any)?.status === "SCHEDULED") void loadLobby();
     } catch (e: any) {
       // No-DB / transient fallback: show last known match snapshot for this browser.
       if (!silent) {
@@ -132,10 +143,10 @@ export default function MatchPage() {
   useEffect(() => { if (matchId) void load(); }, [matchId, load]);
 
   useEffect(() => {
-    if (!data || data.match.status !== "LIVE") return;
-    const t = setInterval(() => { void load(true); }, 4000);
+    if (!data || (data.match.status !== "LIVE" && data.match.status !== "SCHEDULED")) return;
+    const t = setInterval(() => { void load(true); if (data.match.status === "SCHEDULED") void loadLobby(); }, 4000);
     return () => clearInterval(t);
-  }, [data?.match?.status, load]);
+  }, [data?.match?.status, load, loadLobby]);
 
   async function saveTactics() {
     if (!data || data.role === "spectator") return;
@@ -219,6 +230,23 @@ export default function MatchPage() {
     }
   }
 
+  async function setReady(ready: boolean) {
+    if (!data || data.role === "spectator") return;
+    setReadyBusy(true);
+    setNotice(null);
+    try {
+      const res = await fetch(`/api/league/match/${matchId}/lobby`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: ready ? "ready" : "unready" }) });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json.error || "Failed to update readiness.");
+      if (json.lobby) setLobby(json.lobby);
+      await load(true);
+    } catch (e: any) {
+      setNotice({ type: "err", text: e.message || "Failed to update readiness." });
+    } finally {
+      setReadyBusy(false);
+    }
+  }
+
   const events = useMemo(() => {
     const list = ((data?.events && data.events.length > 0 ? data.events : data?.report?.events) || []) as MatchEvent[];
     return [...list].sort((a: any, b: any) => (b.seq ?? b.minute) - (a.seq ?? a.minute) || b.minute - a.minute);
@@ -243,6 +271,124 @@ export default function MatchPage() {
 
         {loading || !data || !match ? (
           <div className="panel rounded-2xl p-10 text-center"><div className="spinner mx-auto" /><p className="mt-5 font-display text-[12px] tracking-[0.24em] text-[#8d99a6] uppercase">Loading match</p></div>
+        ) : match.status === "SCHEDULED" ? (
+          <div className="grid gap-6 xl:grid-cols-[minmax(0,1.05fr)_460px]">
+            <div className="space-y-6">
+              <div className="panel panel-accent-top rounded-2xl p-6 md:p-8">
+                <div className="flex items-center justify-between gap-4 flex-wrap">
+                  <div className="flex items-center gap-4 min-w-0 flex-1">
+                    <ClubBadge abbreviation={home.abbreviation} primaryColor={home.primaryColor} secondaryColor={home.secondaryColor} accentColor={home.accentColor} shape={home.badgeShape} size="md" />
+                    <div className="min-w-0">
+                      <p className={`font-display text-xl md:text-2xl font-700 uppercase truncate ${data.role === "home" ? "text-[#f5d37a]" : "text-[#f3f6f8]"}`}>{home.name}</p>
+                      <p className="text-[12px] text-[#8d99a6]">{lobby?.home?.managerName || "No manager"}{data.role === "home" ? " · Your club" : ""}</p>
+                    </div>
+                  </div>
+                  <div className="px-4 text-center">
+                    <p className="font-display text-4xl md:text-5xl font-800 text-[#f5c86a] tabular-nums">VS</p>
+                    <p className="mt-2 text-[11px] uppercase tracking-[0.18em] text-[#8d99a6]">{match.matchweek ? `Matchweek ${match.matchweek}` : "Fixture"} · Scheduled</p>
+                  </div>
+                  <div className="flex items-center gap-4 min-w-0 flex-1 justify-end">
+                    <div className="min-w-0 text-right">
+                      <p className={`font-display text-xl md:text-2xl font-700 uppercase truncate ${data.role === "away" ? "text-[#f5d37a]" : "text-[#f3f6f8]"}`}>{away.name}</p>
+                      <p className="text-[12px] text-[#8d99a6]">{data.role === "away" ? "Your club · " : ""}{lobby?.away?.managerName || "No manager"}</p>
+                    </div>
+                    <ClubBadge abbreviation={away.abbreviation} primaryColor={away.primaryColor} secondaryColor={away.secondaryColor} accentColor={away.accentColor} shape={away.badgeShape} size="md" />
+                  </div>
+                </div>
+
+                <div className="mt-6 grid grid-cols-2 gap-3 md:grid-cols-4">
+                  <div className="stat-block"><p className="stat-label">Kickoff</p><p className="stat-value mt-2 text-lg">{lobby?.match?.scheduledKickoffAt ? new Date(lobby.match.scheduledKickoffAt).toLocaleString() : "TBD"}</p>{lobby?.match?.kickoffAt && new Date(lobby.match.kickoffAt).getTime() > Date.now() && lobby?.match?.status === "SCHEDULED" ? <p className="mt-2 text-[12px] font-semibold text-[#f5c86a]">Starts in {Math.max(0, Math.ceil((new Date(lobby.match.kickoffAt).getTime() - Date.now()) / 1000))}s</p> : null}</div>
+                  <div className="stat-block"><p className="stat-label">Competition</p><p className="stat-value mt-2 text-lg">{lobby?.season?.name || "League"}</p></div>
+                  <div className="stat-block"><p className="stat-label">Home status</p><p className="stat-value mt-2 text-lg">{lobby?.home?.ready ? "Ready" : "Not ready"}</p><p className="mt-1 text-[11px] text-[#8d99a6]">{lobby?.home?.isOnline ? "Online" : "Offline"}</p></div>
+                  <div className="stat-block"><p className="stat-label">Away status</p><p className="stat-value mt-2 text-lg">{lobby?.away?.ready ? "Ready" : "Not ready"}</p><p className="mt-1 text-[11px] text-[#8d99a6]">{lobby?.away?.isOnline ? "Online" : "Offline"}</p></div>
+                </div>
+
+                {lobby?.match?.rescheduledReason && <div className="notice mt-5">Rescheduled: {lobby.match.rescheduledReason}</div>}
+
+                <div className="mt-5 flex flex-wrap gap-3">
+                  <button className="btn-secondary px-4 py-2.5 text-[12px]" onClick={() => { void load(); void loadLobby(); }}>Refresh</button>
+                  {data.role !== "spectator" && (
+                    <>
+                      <button className="btn-secondary px-4 py-2.5 text-[12px]" onClick={() => router.push("/dashboard/lineup")}>Edit lineup & tactics</button>
+                      <button className={`px-4 py-2.5 text-[12px] rounded-lg border ${(data.role === "home" ? lobby?.home?.ready : lobby?.away?.ready) ? "border-[#7ee6c3]/35 bg-[#7ee6c3]/10 text-[#bff3df]" : "btn-primary"}`} disabled={readyBusy} onClick={() => void setReady(!(data.role === "home" ? lobby?.home?.ready : lobby?.away?.ready))}>
+                        {readyBusy ? "Saving..." : (data.role === "home" ? lobby?.home?.ready : lobby?.away?.ready) ? "Set not ready" : "Confirm ready"}
+                      </button>
+                    </>
+                  )}
+                </div>
+              </div>
+
+              <div className="panel rounded-2xl overflow-hidden">
+                <div className="surface-header">
+                  <div>
+                    <p className="section-kicker">Match Lobby</p>
+                    <p className="mt-1 text-sm text-[#98a6b3]">Both managers use this fixture. Saved lineup/tactics are used at kickoff. If a manager is absent at kickoff time, their last valid saved lineup is used automatically.</p>
+                  </div>
+                  <span className="chip chip-muted">{lobby?.home?.ready && lobby?.away?.ready ? "Both ready" : "Waiting"}</span>
+                </div>
+                <div className="p-5 md:p-6 grid gap-6 md:grid-cols-2">
+                  {[{ side: "home" as const, team: lobby?.home, club: home }, { side: "away" as const, team: lobby?.away, club: away }].map(({ side, team, club }) => (
+                    <div key={side} className="rounded-xl border border-white/8 bg-black/20 p-4">
+                      <div className="flex items-center justify-between gap-3">
+                        <div>
+                          <p className="font-display text-[11px] uppercase tracking-[0.16em] text-[#f5c86a]">{club.name}</p>
+                          <p className="mt-1 text-[12px] text-[#98a6b3]">{team?.managerName || "No manager"} · {team?.isOnline ? "Online" : "Offline"}</p>
+                        </div>
+                        <span className={`chip ${team?.ready ? "chip-green" : "chip-muted"}`}>{team?.ready ? "Ready" : "Not ready"}</span>
+                      </div>
+                      <div className="mt-4 space-y-2 text-sm">
+                        <div className="flex justify-between gap-3"><span className="text-[#8d99a6]">Formation</span><span className="text-[#eef3f7] font-semibold">{team?.formation || "4-3-3"}</span></div>
+                        <div className="flex justify-between gap-3"><span className="text-[#8d99a6]">Saved lineup</span><span className={team?.hasValidLineup ? "text-[#9de7c8]" : "text-[#ffb0aa]"}>{team?.hasValidLineup ? "Valid" : "Missing / invalid"}</span></div>
+                        <div className="flex justify-between gap-3"><span className="text-[#8d99a6]">Starters</span><span className="text-[#eef3f7]">{team?.starters?.length ?? 0}</span></div>
+                        <div className="flex justify-between gap-3"><span className="text-[#8d99a6]">Bench</span><span className="text-[#eef3f7]">{team?.bench?.length ?? 0}</span></div>
+                      </div>
+                      <div className="mt-4">
+                        <p className="text-[10px] uppercase tracking-[0.12em] text-[#8d99a6] mb-2">Starting XI</p>
+                        <div className="space-y-1.5 max-h-56 overflow-auto pr-1">
+                          {(team?.starters || []).length === 0 ? <p className="text-[12px] text-[#7f8b97]">No saved starting XI.</p> : (team.starters || []).map((p: any) => (
+                            <div key={p.playerId} className="flex items-center justify-between rounded-lg border border-white/6 bg-white/[0.02] px-3 py-2">
+                              <span className="text-[12px] text-[#e8eef3]">{p.name}</span>
+                              <span className="text-[10px] text-[#8d99a6]">{p.position} · {p.ovr}</span>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            <div className="space-y-6">
+              <div className="panel rounded-2xl p-5">
+                <p className="section-kicker">Pre-match checklist</p>
+                <ul className="mt-4 space-y-2 text-sm leading-6 text-[#b8c4cf]">
+                  <li>• Set your formation, starting XI, bench, and tactics on the Lineup page.</li>
+                  <li>• Save your lineup. The last valid saved lineup is used at kickoff.</li>
+                  <li>• Confirm readiness when you are prepared.</li>
+                  <li>• If both managers are ready near kickoff, the match starts automatically.</li>
+                  <li>• If a manager is absent at scheduled kickoff, their last valid saved lineup is used.</li>
+                  <li>• If no valid saved lineup exists, kickoff is rescheduled (no silent XI generation).</li>
+                </ul>
+              </div>
+              <div className="panel rounded-2xl p-5">
+                <p className="section-kicker">Fixture info</p>
+                <div className="mt-4 space-y-3 text-sm">
+                  <div className="flex justify-between gap-3"><span className="text-[#8d99a6]">Matchweek</span><span className="text-[#f3f6f8] font-semibold">{match.matchweek ?? "-"}</span></div>
+                  <div className="flex justify-between gap-3"><span className="text-[#8d99a6]">Scheduled kickoff</span><span className="text-[#f3f6f8] font-semibold">{lobby?.match?.scheduledKickoffAt ? new Date(lobby.match.scheduledKickoffAt).toLocaleString() : "TBD"}</span></div>
+                  <div className="flex justify-between gap-3"><span className="text-[#8d99a6]">Your role</span><span className="text-[#f3f6f8] font-semibold">{data.role === "spectator" ? "Spectator" : data.role === "home" ? "Home manager" : "Away manager"}</span></div>
+                </div>
+              </div>
+              <div className="panel rounded-2xl p-5">
+                <p className="section-kicker">Preparation</p>
+                <p className="mt-3 text-sm leading-7 text-[#98a6b3]">Use the Lineup page to choose formation, tactics, starters, and bench. Changes are saved to your club and locked into a snapshot at kickoff.</p>
+                <div className="mt-4 flex gap-3 flex-wrap">
+                  <button className="btn-primary px-4 py-2.5 text-[12px]" onClick={() => router.push("/dashboard/lineup")}>Open lineup</button>
+                  <button className="btn-secondary px-4 py-2.5 text-[12px]" onClick={() => router.push("/dashboard/fixtures")}>All fixtures</button>
+                </div>
+              </div>
+            </div>
+          </div>
         ) : (
           <div className="grid gap-6 xl:grid-cols-[minmax(0,1.1fr)_460px]">
             <div className="space-y-6">

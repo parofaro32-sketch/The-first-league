@@ -24,6 +24,8 @@ export default function MenuPage() {
   const [message, setMessage] = useState<string | null>(null);
   const [showSettings, setShowSettings] = useState(false);
   const [showProfile, setShowProfile] = useState(false);
+  const [nextFixture, setNextFixture] = useState<any>(null);
+  const [nextFixtureLoading, setNextFixtureLoading] = useState(false);
 
   useEffect(() => {
     let mounted = true;
@@ -58,6 +60,21 @@ export default function MenuPage() {
   const club = user?.club ?? null;
   const name = displayName(user);
 
+  useEffect(() => {
+    if (!user?.club) { setNextFixture(null); return; }
+    let cancelled = false;
+    (async () => {
+      setNextFixtureLoading(true);
+      try {
+        const res = await fetch("/api/league/next", { cache: "no-store" });
+        const json = await res.json().catch(() => ({}));
+        if (!cancelled && res.ok) setNextFixture(json);
+      } catch {}
+      if (!cancelled) setNextFixtureLoading(false);
+    })();
+    return () => { cancelled = true; };
+  }, [user?.club?.id]);
+
   function requireAuth(next: string) {
     if (!user) { router.push(`/login?next=${encodeURIComponent(next)}`); return false; }
     return true;
@@ -86,13 +103,13 @@ export default function MenuPage() {
 
   const navCards = [
     { label: "Continue Career", sub: club ? `Resume control of ${club.name}` : "Pick a club and start your story", icon: "▶", action: () => { if (!user) { router.push("/login?next=/servers"); return; } router.push(club ? "/dashboard" : "/servers"); }, primary: true, value: club ? "Ready" : "Start" },
+    { label: "Next Match", sub: "Fixture, lobby and kickoff", icon: "⚽", action: () => { if (requireClub("/dashboard/fixtures")) router.push(nextFixture?.nextFixture?.id ? `/dashboard/league/match/${nextFixture.nextFixture.id}` : "/dashboard/fixtures"); }, value: "Match" },
     { label: "Tactics Board", sub: "Set your shape and starting XI", icon: "▦", action: () => { if (requireClub("/dashboard/lineup")) router.push("/dashboard/lineup"); }, value: "XI" },
     { label: "Transfer Market", sub: "Buy, sell and negotiate deals", icon: "⇄", action: () => { if (requireClub("/dashboard/transfers")) router.push("/dashboard/transfers"); }, value: "Live" },
     { label: "Free Agents", sub: "Find value in the open market", icon: "◎", action: () => { if (requireClub("/dashboard/free-agents")) router.push("/dashboard/free-agents"); }, value: "Pool" },
     { label: "Scouting", sub: "Reports and hidden talent", icon: "⌕", action: () => { if (requireClub("/dashboard/scouting")) router.push("/dashboard/scouting"); }, value: "Intel" },
-    { label: "Server Chat", sub: "Talk with managers in your league", icon: "◬", action: () => { if (requireClub("/dashboard/chat")) router.push("/dashboard/chat"); }, value: "Live" },
+    { label: "Fixtures", sub: "Schedule, results and reports", icon: "📅", action: () => { if (requireClub("/dashboard/fixtures")) router.push("/dashboard/fixtures"); }, value: "Cal" },
     { label: "League Table", sub: "Standings and season progress", icon: "▤", action: () => { if (requireClub("/dashboard/league")) router.push("/dashboard/league"); }, value: "Table" },
-    { label: "Notifications", sub: "Offers, reports and club updates", icon: "◔", action: () => { if (requireAuth("/dashboard/notifications")) router.push("/dashboard/notifications"); }, value: "Inbox" },
   ];
 
   return (
@@ -197,7 +214,84 @@ export default function MenuPage() {
                 </p>
               </div>
             )}
+
+            {club && (
+              <div className="mt-6 panel rounded-2xl p-6 max-w-2xl">
+                <div className="flex items-center justify-between gap-3 flex-wrap">
+                  <div>
+                    <p className="stat-label">{nextFixture?.nextFixture?.status === "LIVE" ? "Match live" : nextFixture?.nextFixture?.status === "PLAYED" ? "Last result" : "Next match"}</p>
+                    <p className="font-display mt-2 text-2xl font-700 uppercase text-[#f3f6f8]">
+                      {nextFixtureLoading ? "Loading fixture..." : nextFixture?.nextFixture ? `${nextFixture.nextFixture.homeClub.abbreviation} vs ${nextFixture.nextFixture.awayClub.abbreviation}` : "No fixture scheduled"}
+                    </p>
+                  </div>
+                  {nextFixture?.nextFixture?.status === "LIVE" && <span className="chip chip-gold">LIVE</span>}
+                  {nextFixture?.nextFixture?.status === "SCHEDULED" && <span className="chip chip-muted">Upcoming</span>}
+                  {nextFixture?.nextFixture?.status === "PLAYED" && <span className="chip chip-muted">FT</span>}
+                </div>
+
+                {nextFixture?.nextFixture ? (() => {
+                  const fx = nextFixture.nextFixture;
+                  const opp = fx.isHome ? fx.awayClub : fx.homeClub;
+                  const kickoff = fx.scheduledKickoffAt ? new Date(fx.scheduledKickoffAt) : null;
+                  const now = Date.now();
+                  const ms = kickoff ? kickoff.getTime() - now : null;
+                  const countdown = ms == null ? null : ms <= 0 ? (fx.status === "SCHEDULED" ? "Kickoff due" : "Started") : (() => { const h = Math.floor(ms/3600000); const m = Math.floor((ms%3600000)/60000); return h > 24 ? `${Math.floor(h/24)}d ${h%24}h` : `${h}h ${m}m`; })();
+                  const myReady = fx.isHome ? fx.homeReady : fx.awayReady;
+                  const oppReady = fx.isHome ? fx.awayReady : fx.homeReady;
+                  const oppOnline = opp.isOnline;
+                  return (
+                    <div className="mt-5">
+                      <div className="flex items-center justify-between gap-4 rounded-xl border border-white/8 bg-black/20 p-4">
+                        <div className="flex items-center gap-3 min-w-0">
+                          <ClubBadge abbreviation={fx.homeClub.abbreviation} primaryColor={fx.homeClub.primaryColor} secondaryColor={fx.homeClub.secondaryColor} accentColor={fx.homeClub.accentColor} shape={fx.homeClub.badgeShape} size="sm" />
+                          <div className="min-w-0">
+                            <p className="font-display text-sm font-700 uppercase text-[#f3f6f8] truncate">{fx.homeClub.name}</p>
+                            <p className="text-[10px] text-[#8d99a6] uppercase tracking-[0.1em]">Home</p>
+                          </div>
+                        </div>
+                        <div className="text-center px-2">
+                          {fx.status === "PLAYED" || fx.status === "LIVE" ? (
+                            <p className="font-display text-2xl font-800 text-[#f5c86a] tabular-nums">{fx.homeGoals ?? 0} - {fx.awayGoals ?? 0}</p>
+                          ) : (
+                            <p className="font-display text-xl font-800 text-[#8d99a6]">VS</p>
+                          )}
+                          <p className="text-[10px] text-[#8d99a6] mt-1">MW {fx.matchweek ?? "-"}</p>
+                        </div>
+                        <div className="flex items-center gap-3 min-w-0 justify-end">
+                          <div className="min-w-0 text-right">
+                            <p className="font-display text-sm font-700 uppercase text-[#f3f6f8] truncate">{fx.awayClub.name}</p>
+                            <p className="text-[10px] text-[#8d99a6] uppercase tracking-[0.1em]">Away</p>
+                          </div>
+                          <ClubBadge abbreviation={fx.awayClub.abbreviation} primaryColor={fx.awayClub.primaryColor} secondaryColor={fx.awayClub.secondaryColor} accentColor={fx.awayClub.accentColor} shape={fx.awayClub.badgeShape} size="sm" />
+                        </div>
+                      </div>
+
+                      <div className="mt-4 grid grid-cols-2 gap-3 text-[12px]">
+                        <div className="stat-block"><p className="stat-label">Competition</p><p className="mt-1 text-[#eef3f7] font-semibold">{nextFixture?.season?.name || "League"}</p></div>
+                        <div className="stat-block"><p className="stat-label">Kickoff</p><p className="mt-1 text-[#eef3f7] font-semibold">{kickoff ? kickoff.toLocaleString() : "TBD"}</p></div>
+                        <div className="stat-block"><p className="stat-label">Opponent manager</p><p className="mt-1 text-[#eef3f7] font-semibold">{opp.managerName || "No manager"} <span className={oppOnline ? "text-[#7ee6c3]" : "text-[#8d99a6]"}>· {oppOnline ? "Online" : "Offline"}</span></p></div>
+                        <div className="stat-block"><p className="stat-label">Readiness</p><p className="mt-1 text-[#eef3f7] font-semibold">{myReady ? "You ready" : "You not ready"} <span className="text-[#8d99a6]">/ {oppReady ? "Opp ready" : "Opp not ready"}</span></p></div>
+                        <div className="stat-block"><p className="stat-label">Lineup</p><p className="mt-1 text-[#eef3f7] font-semibold">{fx.myLineupValid ? "Submitted" : "Not submitted"} <span className="text-[#8d99a6]">/ { (fx.isHome ? fx.awayLineupValid : fx.homeLineupValid) ? "Opp submitted" : "Opp missing" }</span></p></div>
+                      </div>
+
+                      <div className="mt-4 flex items-center justify-between gap-3 flex-wrap">
+                        <p className="text-[12px] text-[#98a6b3]">{fx.status === "LIVE" ? "Match is live now." : fx.status === "PLAYED" ? "Full time result recorded." : countdown ? `Countdown: ${countdown}` : "Awaiting schedule."}</p>
+                        <div className="flex gap-2">
+                          <button className="btn-secondary px-4 py-2.5 text-[12px]" onClick={() => router.push("/dashboard/fixtures")}>Fixtures</button>
+                          <button className="btn-primary px-4 py-2.5 text-[12px]" onClick={() => router.push(`/dashboard/league/match/${fx.id}`)}>
+                            {fx.status === "LIVE" ? "Return to match" : fx.status === "PLAYED" ? "View match report" : "View match"}
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })() : (
+                  <p className="mt-4 text-sm text-[#98a6b3]">{nextFixtureLoading ? "Checking your next fixture..." : "No upcoming fixture found yet. Open Fixtures to generate the schedule."}</p>
+                )}
+              </div>
+            )}
           </div>
+
 
           <div className="grid gap-3 sm:grid-cols-2">
             {navCards.map((card, i) => (

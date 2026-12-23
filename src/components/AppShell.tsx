@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import ClubBadge from "@/components/ClubBadge";
 
-export type NavKey = "menu" | "dashboard" | "tactics" | "transfers" | "free-agents" | "scouting" | "chat" | "notifications" | "league" | "kits" | "youth-camp" | "squad" | "settings";
+export type NavKey = "menu" | "dashboard" | "tactics" | "transfers" | "free-agents" | "scouting" | "chat" | "notifications" | "league" | "fixtures" | "kits" | "youth-camp" | "squad" | "settings";
 
 type NavState = {
   managerName: string;
@@ -141,6 +141,7 @@ export function AppShell({
     { key: "free-agents", label: "Free Agents", href: "/dashboard/free-agents" },
     { key: "scouting", label: "Scouting", href: "/dashboard/scouting" },
     { key: "league", label: "League", href: "/dashboard/league" },
+    { key: "fixtures", label: "Fixtures", href: "/dashboard/fixtures" },
     { key: "kits", label: "Kits", href: "/dashboard/kits" },
     { key: "youth-camp", label: "Youth Camp", href: "/dashboard/youth-camp" },
     { key: "chat", label: "Chat", href: "/dashboard/chat", badge: state.unreadChat },

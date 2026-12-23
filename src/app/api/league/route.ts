@@ -4,7 +4,7 @@ import { ensureBootstrapped } from "@/lib/bootstrap";
 import { getCurrentUser } from "@/lib/session";
 import { logger } from "@/lib/logger";
 import { ensurePlayerProfiles, ensureFreeAgentProfiles, ensureGameFeatures } from "@/lib/game-bootstrap";
-import { advanceLiveMatchesForServer } from "@/lib/league";
+import { advanceLiveMatchesForServer, ensureScheduledKickoffsForServer, ensureFixtureNotificationsForServer } from "@/lib/league";
 
 export async function GET() {
   try {
@@ -20,8 +20,10 @@ export async function GET() {
     });
     if (!ownership) return NextResponse.json({ error: "NO_CLUB" }, { status: 400 });
 
-    // Advance any live matches based on wall-clock time (no-DB-worker live simulation).
+    // Server-authoritative scheduled kickoff + live match advancement (idempotent).
+    await ensureScheduledKickoffsForServer(ownership.club.serverId).catch(() => {});
     await advanceLiveMatchesForServer(ownership.club.serverId).catch(() => {});
+    await ensureFixtureNotificationsForServer(ownership.club.serverId).catch(() => {});
 
     const season = await db.leagueSeason.findFirst({
       where: { serverId: ownership.club.serverId, isCurrent: true },
@@ -97,7 +99,7 @@ export async function GET() {
     const nextMatches = await db.leagueMatch.findMany({
       where: { seasonId: season.id, status: "SCHEDULED" },
       include: matchInclude,
-      orderBy: [{ matchweek: "asc" }, { createdAt: "asc" }],
+      orderBy: [{ matchweek: "asc" }, { scheduledKickoffAt: "asc" }, { createdAt: "asc" }],
       take: 10,
     });
 
@@ -114,6 +116,7 @@ export async function GET() {
         awayGoals: m.awayGoals ?? 0,
         currentMinute: m.currentMinute ?? 0,
         status: m.status,
+        scheduledKickoffAt: m.scheduledKickoffAt ?? null,
       })),
       recentMatches: recentMatches.map((m: any) => ({
         id: m.id,
@@ -125,12 +128,15 @@ export async function GET() {
         playedAt: m.playedAt,
         status: m.status,
       })),
-      nextMatches: nextMatches.map((m) => ({
+      nextMatches: nextMatches.map((m: any) => ({
         id: m.id,
         matchweek: m.matchweek,
         homeClub: m.homeClub,
         awayClub: m.awayClub,
-        status: (m as any).status,
+        status: m.status,
+        scheduledKickoffAt: m.scheduledKickoffAt ?? null,
+        homeReady: !!m.homeReady,
+        awayReady: !!m.awayReady,
       })),
       myClubId: ownership.clubId,
     });

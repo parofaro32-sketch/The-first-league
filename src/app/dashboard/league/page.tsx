@@ -36,6 +36,7 @@ type MatchRow = {
   playedAt?: string | null;
   status?: string;
   currentMinute?: number;
+  scheduledKickoffAt?: string | null;
 };
 
 type LeaguePayload = {
