@@ -41,6 +41,34 @@ export function AppShell({
   });
 
   useEffect(() => {
+    // Global no-DB reset recovery: throttle to avoid hammering on every nav.
+    const runRecovery = async () => {
+      try {
+        const key = "pd_last_reconcile_v1";
+        const last = Number(localStorage.getItem(key) || "0");
+        if (Date.now() - last < 15000) return;
+        localStorage.setItem(key, String(Date.now()));
+        const { reconcileFreeAgentBackups, reconcileLineupBackup } = await import("@/lib/client-recovery");
+        await Promise.allSettled([
+          reconcileFreeAgentBackups(),
+          reconcileLineupBackup(),
+        ]);
+      } catch {}
+    };
+    void runRecovery();
+    const onFocus = () => { void runRecovery(); };
+    const onVis = () => { if (document.visibilityState === "visible") void runRecovery(); };
+    window.addEventListener("focus", onFocus);
+    document.addEventListener("visibilitychange", onVis);
+    const interval = setInterval(() => { void runRecovery(); }, 60000);
+    return () => {
+      window.removeEventListener("focus", onFocus);
+      document.removeEventListener("visibilitychange", onVis);
+      clearInterval(interval);
+    };
+  }, []);
+
+  useEffect(() => {
     let mounted = true;
     const load = async () => {
       try {

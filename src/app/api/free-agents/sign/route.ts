@@ -25,6 +25,7 @@ export async function POST(request: Request) {
     const guaranteedMatches = Number(body.guaranteedMatches);
     const contractLength = Number(body.contractLength);
     const squadRole = typeof body.squadRole === "string" ? body.squadRole : "";
+    const restoreMode = body?.restoreMode === true;
 
     if (!freeAgentId) return NextResponse.json({ error: "Missing freeAgentId." }, { status: 400 });
     if (weeklyWage === null || !Number.isInteger(weeklyWage) || weeklyWage < MIN_WAGE) return NextResponse.json({ error: `Weekly wage must be at least ${formatEuro(MIN_WAGE)}. Use formats like 50k or 50000.` }, { status: 400 });
@@ -40,7 +41,7 @@ export async function POST(request: Request) {
     // Load ownership + club players for evaluation.
     const ownership = await db.clubOwnership.findUnique({
       where: { userId: user.id },
-      include: { club: { include: { players: { select: { ovr: true, mainPosition: true, secondaryPosition: true } } } } },
+      include: { club: { include: { players: { select: { id: true, firstName: true, lastName: true, age: true, ovr: true, mainPosition: true, secondaryPosition: true } } } } },
     });
     if (!ownership) return NextResponse.json({ error: "NO_CLUB" }, { status: 400 });
 
@@ -48,81 +49,132 @@ export async function POST(request: Request) {
     if (!agent || agent.serverId !== ownership.club.serverId) {
       return NextResponse.json({ error: "Free agent not found in your server." }, { status: 404 });
     }
+
+    const playerName = `${agent.firstName} ${agent.lastName}`;
+
+    // Idempotent restore: if already signed, check whether our club already has this player.
     if (agent.status !== "AVAILABLE") {
+      if (restoreMode) {
+        const alreadyOnClub = (ownership.club.players as any[]).some((p: any) =>
+          p.firstName === agent.firstName && p.lastName === agent.lastName && p.age === agent.age && p.ovr === agent.ovr && p.mainPosition === agent.mainPosition
+        );
+        if (alreadyOnClub || agent.signedByClubId === ownership.club.id) {
+          return NextResponse.json({
+            ok: true,
+            accepted: true,
+            decision: "ACCEPTED",
+            restored: true,
+            evaluation: { score: 100, reasons: ["Restored from local backup."], positives: [], expectedWage: weeklyWage, summary: "Restored from local backup after temporary data reset.", counterOffer: null },
+            player: { id: (ownership.club.players as any[]).find((p: any) => p.firstName === agent.firstName && p.lastName === agent.lastName && p.age === agent.age && p.ovr === agent.ovr)?.id ?? agent.id, name: playerName },
+            club: { budget: ownership.club.budget },
+          });
+        }
+      }
       return NextResponse.json({ error: "This player is no longer available." }, { status: 409 });
+    }
+
+    // Idempotent guard: if this player already exists on roster, don't duplicate.
+    {
+      const alreadyOnClub = (ownership.club.players as any[]).some((p: any) =>
+        p.firstName === agent.firstName && p.lastName === agent.lastName && p.age === agent.age && p.ovr === agent.ovr && p.mainPosition === agent.mainPosition
+      );
+      if (alreadyOnClub) {
+        return NextResponse.json({
+          ok: true,
+          accepted: true,
+          decision: "ACCEPTED",
+          restored: true,
+          evaluation: { score: 100, reasons: ["Already on roster."], positives: [], expectedWage: weeklyWage, summary: "This player is already in your squad.", counterOffer: null },
+          player: { id: (ownership.club.players as any[]).find((p: any) => p.firstName === agent.firstName && p.lastName === agent.lastName && p.age === agent.age && p.ovr === agent.ovr)?.id ?? agent.id, name: playerName },
+          club: { budget: ownership.club.budget },
+        });
+      }
     }
 
     if (ownership.club.budget < signingBonus) {
       return NextResponse.json({ error: "Your club cannot afford this signing bonus." }, { status: 400 });
     }
 
-    // Negotiation context
-    const previous = await db.contractNegotiation.findMany({
-      where: { managerId: user.id, freeAgentId: agent.id, context: "FREE_AGENT" },
-      orderBy: { createdAt: "desc" },
-      take: 10,
-      select: { score: true },
-    });
-    const previousOffersCount = previous.length;
-    const previousBestScore = previous.length > 0 ? Math.max(...previous.map(p => p.score)) : undefined;
+    // Negotiation context (skip expensive/random evaluation during local-backup restore)
+    let evaluation: any;
+    if (restoreMode) {
+      evaluation = {
+        decision: "ACCEPTED" as const,
+        score: 100,
+        reasons: ["Restored from local backup."],
+        positives: ["Restored from local backup."],
+        expectedWage: weeklyWage,
+        summary: "Restored from local backup after temporary data reset.",
+        counterOffer: null,
+      };
+    } else {
+      const previous = await db.contractNegotiation.findMany({
+        where: { managerId: user.id, freeAgentId: agent.id, context: "FREE_AGENT" },
+        orderBy: { createdAt: "desc" },
+        take: 10,
+        select: { score: true },
+      });
+      const previousOffersCount = previous.length;
+      const previousBestScore = previous.length > 0 ? Math.max(...previous.map(p => p.score)) : undefined;
 
-    const evaluation = evaluateFreeAgentContract({
-      agent: {
-        id: agent.id,
-        ovr: agent.ovr,
-        age: agent.age,
-        potential: agent.potential,
-        mainPosition: agent.mainPosition,
-        secondaryPosition: agent.secondaryPosition,
-        ambition: (agent as any).ambition,
-        loyalty: (agent as any).loyalty,
-        professionalism: (agent as any).professionalism,
-        wageDemand: (agent as any).wageDemand,
-        playingTimeDemand: (agent as any).playingTimeDemand,
-        developmentFocus: (agent as any).developmentFocus,
-        competitiveDrive: (agent as any).competitiveDrive,
-        roleAmbition: (agent as any).roleAmbition,
-        contractSecurity: (agent as any).contractSecurity,
-        riskTolerance: (agent as any).riskTolerance,
-        signingBonusValue: (agent as any).signingBonusValue,
-        negotiationPatience: (agent as any).negotiationPatience,
-      },
-      clubPlayers: ownership.club.players,
-      clubBudget: ownership.club.budget,
-      weeklyWage,
-      signingBonus,
-      guaranteedMatches,
-      contractLength,
-      squadRole,
-      previousOffersCount,
-      previousBestScore,
-    });
-
-    const playerName = `${agent.firstName} ${agent.lastName}`;
-
-    // Store negotiation record (real history)
-    await db.contractNegotiation.create({
-      data: {
-        serverId: ownership.club.serverId,
-        clubId: ownership.club.id,
-        managerId: user.id,
-        freeAgentId: agent.id,
-        context: "FREE_AGENT",
+      evaluation = evaluateFreeAgentContract({
+        agent: {
+          id: agent.id,
+          ovr: agent.ovr,
+          age: agent.age,
+          potential: agent.potential,
+          mainPosition: agent.mainPosition,
+          secondaryPosition: agent.secondaryPosition,
+          ambition: (agent as any).ambition,
+          loyalty: (agent as any).loyalty,
+          professionalism: (agent as any).professionalism,
+          wageDemand: (agent as any).wageDemand,
+          playingTimeDemand: (agent as any).playingTimeDemand,
+          developmentFocus: (agent as any).developmentFocus,
+          competitiveDrive: (agent as any).competitiveDrive,
+          roleAmbition: (agent as any).roleAmbition,
+          contractSecurity: (agent as any).contractSecurity,
+          riskTolerance: (agent as any).riskTolerance,
+          signingBonusValue: (agent as any).signingBonusValue,
+          negotiationPatience: (agent as any).negotiationPatience,
+        },
+        clubPlayers: ownership.club.players,
+        clubBudget: ownership.club.budget,
         weeklyWage,
         signingBonus,
         guaranteedMatches,
         contractLength,
         squadRole,
-        decision: evaluation.decision,
-        score: evaluation.score,
-        reason: evaluation.summary,
-        counterWeeklyWage: evaluation.counterOffer?.weeklyWage ?? null,
-        counterSigningBonus: evaluation.counterOffer?.signingBonus ?? null,
-        counterGuaranteedMatches: evaluation.counterOffer?.guaranteedMatches ?? null,
-        counterContractLength: evaluation.counterOffer?.contractLength ?? null,
-        counterSquadRole: evaluation.counterOffer?.squadRole ?? null,
-      },
-    });
+        previousOffersCount,
+        previousBestScore,
+      });
+    }
+
+    // Store negotiation record (real history)
+    if (!restoreMode) {
+      await db.contractNegotiation.create({
+        data: {
+          serverId: ownership.club.serverId,
+          clubId: ownership.club.id,
+          managerId: user.id,
+          freeAgentId: agent.id,
+          context: "FREE_AGENT",
+          weeklyWage,
+          signingBonus,
+          guaranteedMatches,
+          contractLength,
+          squadRole,
+          decision: evaluation.decision,
+          score: evaluation.score,
+          reason: evaluation.summary,
+          counterWeeklyWage: evaluation.counterOffer?.weeklyWage ?? null,
+          counterSigningBonus: evaluation.counterOffer?.signingBonus ?? null,
+          counterGuaranteedMatches: evaluation.counterOffer?.guaranteedMatches ?? null,
+          counterContractLength: evaluation.counterOffer?.contractLength ?? null,
+          counterSquadRole: evaluation.counterOffer?.squadRole ?? null,
+        },
+      });
+    }
 
     if (evaluation.decision === "COUNTER") {
       await db.notification.create({
@@ -225,9 +277,12 @@ export async function POST(request: Request) {
       });
       const sortOrder = (maxSort._max.sortOrder ?? 0) + 1;
 
+      // Deterministic ID so repeated no-DB resets/replays don't create duplicate players and lineup backups stay valid.
+      const playerIdToUse = `fa-${freshAgent.id}`;
+
       const player = await tx.player.create({
         data: {
-          id: newId(),
+          id: playerIdToUse,
           clubId: freshClub.id,
           firstName: freshAgent.firstName,
           lastName: freshAgent.lastName,
@@ -289,26 +344,28 @@ export async function POST(request: Request) {
         },
       });
 
-      await tx.notification.create({
-        data: {
-          id: newId(),
-          userId: user.id,
-          type: "FREE_AGENT_SIGNED",
-          title: "Free agent signed",
-          message: `${playerName} accepted your contract offer and joined ${freshClub.name}. ${evaluation.summary}`,
-          data: JSON.stringify({
-            freeAgentId: freshAgent.id,
-            playerId: player.id,
-            playerName,
-            signingBonus,
-            weeklyWage,
-            contractLength,
-            squadRole,
-            href: "/dashboard/lineup",
-          }),
-          read: false,
-        },
-      });
+      if (!restoreMode) {
+        await tx.notification.create({
+          data: {
+            id: newId(),
+            userId: user.id,
+            type: "FREE_AGENT_SIGNED",
+            title: "Free agent signed",
+            message: `${playerName} accepted your contract offer and joined ${freshClub.name}. ${evaluation.summary}`,
+            data: JSON.stringify({
+              freeAgentId: freshAgent.id,
+              playerId: player.id,
+              playerName,
+              signingBonus,
+              weeklyWage,
+              contractLength,
+              squadRole,
+              href: "/dashboard/lineup",
+            }),
+            read: false,
+          },
+        });
+      }
 
       return { playerId: player.id, nextBudget, clubName: freshClub.name };
     });

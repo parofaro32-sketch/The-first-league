@@ -82,30 +82,56 @@ export async function reconcileFreeAgentBackups(): Promise<{ restored: number }>
   let backups = getFaSignBackups();
   if (backups.length === 0) return { restored: 0 };
 
-  try {
-    const res = await fetch("/api/free-agents?limit=200&sort=ovr_desc", { cache: "no-store" });
-    const json = await res.json().catch(() => null);
-    if (!res?.ok || !Array.isArray(json?.agents)) return { restored: 0 };
+  // Attempt backups that were actually accepted before (including ones restored earlier,
+  // because a no-DB /tmp reset can wipe the DB again later).
+  const pending = backups.filter((b: any) => b?.freeAgentId && (b?.accepted === true || b?.accepted === undefined) && !b?.restoreConflict);
+  if (pending.length === 0) return { restored: 0 };
 
-    const agents = json.agents as any[];
+  try {
+    // Fetch available free agents (best-effort) to remap IDs by name after DB reset.
+    let agents: any[] = [];
+    try {
+      const res = await fetch("/api/free-agents?limit=200&sort=ovr_desc", { cache: "no-store" });
+      const json = await res.json().catch(() => null);
+      if (res?.ok && Array.isArray(json?.agents)) agents = json.agents;
+    } catch {}
     const availableIds = new Set(agents.map((a: any) => a.id));
     const byName = new Map(agents.map((a: any) => [String(a.name || "").toLowerCase(), a.id]));
 
+    // Also try to detect if player is already on our roster (already restored in this DB state).
+    let rosterNames = new Set<string>();
+    try {
+      const dr = await fetch("/api/dashboard", { cache: "no-store" });
+      const dj = await dr.json().catch(() => null);
+      const players = Array.isArray(dj?.players) ? dj.players : [];
+      rosterNames = new Set(players.map((p: any) => String(p.name || `${p.firstName || ""} ${p.lastName || ""}`).trim().toLowerCase()).filter(Boolean));
+    } catch {}
+
     const toReconcile: any[] = [];
-    for (const b of backups) {
-      if (!b?.freeAgentId) continue;
+    for (const b of pending) {
+      const nameKey = String(b.playerName || "").toLowerCase().trim();
+      if (nameKey && rosterNames.has(nameKey)) {
+        // Already on roster in current DB state - nothing to do now.
+        continue;
+      }
       if (availableIds.has(b.freeAgentId)) {
         toReconcile.push(b);
         continue;
       }
       const nameId = b.playerName ? byName.get(String(b.playerName).toLowerCase()) : null;
-      if (nameId) toReconcile.push({ ...b, freeAgentId: nameId });
+      if (nameId) {
+        toReconcile.push({ ...b, freeAgentId: nameId });
+      } else {
+        // Agent not in available list; still attempt restore by original ID (server will idempotently succeed if already ours).
+        toReconcile.push(b);
+      }
     }
 
     let restored = 0;
-    for (const b of toReconcile.slice(0, 3)) {
+    let authRetried = false;
+    for (const b of toReconcile.slice(0, 5)) {
       try {
-        const rr = await fetch("/api/free-agents/sign", {
+        const doSign = () => fetch("/api/free-agents/sign", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
@@ -115,19 +141,38 @@ export async function reconcileFreeAgentBackups(): Promise<{ restored: number }>
             guaranteedMatches: b.guaranteedMatches,
             contractLength: b.contractLength,
             squadRole: b.squadRole,
+            restoreMode: true,
           }),
         });
+        let rr = await doSign();
+        if (rr.status === 401 && !authRetried) {
+          authRetried = true;
+          try { await tryRestoreAuthFromLocalToken(); } catch {}
+          rr = await doSign();
+        }
         const jj = await rr.json().catch(() => ({}));
         if (rr.ok && jj.accepted) {
           restored++;
-          backups = getFaSignBackups().map((x: any) => x?.freeAgentId === b.freeAgentId ? { ...x, playerId: jj.player?.id ?? x.playerId ?? null } : x);
+          backups = getFaSignBackups().map((x: any) =>
+            x?.freeAgentId === b.freeAgentId || (b.playerName && x?.playerName === b.playerName)
+              ? { ...x, freeAgentId: b.freeAgentId, playerId: jj.player?.id ?? x.playerId ?? null, restoredConfirmed: true, restoredAt: Date.now() }
+              : x
+          );
           setFaSignBackups(backups);
         } else if (rr.status === 409) {
-          // no longer available in this DB instance
-          backups = getFaSignBackups().filter((x: any) => x?.freeAgentId !== b.freeAgentId);
+          // Real conflict (signed by someone else). Keep a record but stop retrying this one.
+          backups = getFaSignBackups().map((x: any) =>
+            x?.freeAgentId === b.freeAgentId ? { ...x, restoreConflict: true, restoredAt: Date.now() } : x
+          );
           setFaSignBackups(backups);
+        } else if (rr.status === 401) {
+          // Auth still not ready; stop and retry later.
+          break;
         }
-      } catch {}
+        // 400/404/500: keep backup for next retry.
+      } catch {
+        // network/transient - keep for next retry
+      }
     }
     return { restored };
   } catch {

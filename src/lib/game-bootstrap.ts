@@ -5,7 +5,12 @@ import { ensureLeagueFixtures } from './league';
 import { generatePlaystylesForPlayer } from './playstyles';
 import { generatePersonality } from './player-personality';
 
-function newId() { return crypto.randomUUID(); }
+function newId(stableKey?: string): string {
+  if (stableKey) {
+    return "pd_" + crypto.createHash("sha256").update("pitchdominion:v1:" + stableKey).digest("hex").slice(0, 24);
+  }
+  return crypto.randomUUID();
+}
 
 function hashSeed(input: string): number {
   let h = 2166136261;
@@ -372,7 +377,7 @@ export async function ensureYouthCamp(): Promise<void> {
     const playstyles = JSON.stringify(generatePlaystylesForPlayer({ mainPosition, ovr, age, ...attrs } as any, `youth-${season.id}-${i}-${key}`));
     const secondary = mainPosition === 'GK' ? 'CB' : (mainPosition === 'CB' ? 'CDM' : mainPosition === 'LB' ? 'CB' : mainPosition === 'RB' ? 'CB' : mainPosition === 'CDM' ? 'CM' : mainPosition === 'CM' ? 'CAM' : mainPosition === 'CAM' ? 'CM' : mainPosition === 'LW' ? 'RW' : mainPosition === 'RW' ? 'LW' : 'CAM');
     toCreate.push({
-      id: newId(),
+      id: newId(`yc:${season.id}:${i}:${firstName}:${lastName}:${mainPosition}:${age}`),
       seasonId: season.id,
       firstName, lastName, age,
       nationality: pick(rng, YOUTH_NATIONS),

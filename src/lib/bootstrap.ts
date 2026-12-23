@@ -370,7 +370,7 @@ async function ensureFreeAgents(): Promise<void> {
         if (existingKeys.has(key)) continue;
         existingKeys.add(key);
         rows.push({
-          id: newId(),
+          id: newId("fa:" + server.id + ":extra:" + extraAttempt + ":" + g.firstName + ":" + g.lastName + ":" + g.age + ":" + g.mainPosition),
           serverId: server.id,
           firstName: g.firstName,
           lastName: g.lastName,

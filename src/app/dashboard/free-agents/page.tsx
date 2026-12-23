@@ -95,21 +95,21 @@ export default function FreeAgentsPage() {
       // No-DB fallback: if a locally-backed signed free agent is back in the available
       // pool after a /tmp DB reset, re-apply the same accepted signing automatically.
       try {
-        const backups = loadFaSignBackups();
+        const backups = loadFaSignBackups().filter((b: any) => b?.freeAgentId && (b.accepted === true || b.accepted === undefined) && !b.restoreConflict);
         const availableIds = new Set(nextAgents.map((a: Agent) => a.id));
         const byName = new Map(nextAgents.map((a: Agent) => [String((a as any).name || "").toLowerCase(), a.id]));
         const toReconcile: any[] = [];
         for (const b of backups) {
-          if (!b?.freeAgentId) continue;
           if (availableIds.has(b.freeAgentId)) { toReconcile.push(b); continue; }
           const nameId = b.playerName ? byName.get(String(b.playerName).toLowerCase()) : null;
-          if (nameId) { toReconcile.push({ ...b, freeAgentId: nameId }); }
+          toReconcile.push(nameId ? { ...b, freeAgentId: nameId } : b);
         }
         if (toReconcile.length > 0) {
           let changed = false;
-          for (const b of toReconcile.slice(0, 3)) {
+          let authRetried = false;
+          for (const b of toReconcile.slice(0, 5)) {
             try {
-              const rr = await fetch("/api/free-agents/sign", {
+              const doSign = () => fetch("/api/free-agents/sign", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({
@@ -119,16 +119,29 @@ export default function FreeAgentsPage() {
                   guaranteedMatches: b.guaranteedMatches,
                   contractLength: b.contractLength,
                   squadRole: b.squadRole,
+                  restoreMode: true,
                 }),
               });
+              let rr = await doSign();
+              if (rr.status === 401 && !authRetried) {
+                authRetried = true;
+                try {
+                  const { tryRestoreAuthFromLocalToken } = await import("@/lib/client-recovery");
+                  await tryRestoreAuthFromLocalToken();
+                } catch {}
+                rr = await doSign();
+              }
               const jj = await rr.json().catch(() => ({}));
               if (rr.ok && jj.accepted) {
                 changed = true;
-                saveFaSignBackup({ ...b, playerId: jj.player?.id ?? b.playerId ?? null });
+                saveFaSignBackup({ ...b, freeAgentId: b.freeAgentId, playerId: jj.player?.id ?? b.playerId ?? null, accepted: true, restoredConfirmed: true, restoredAt: Date.now() });
               } else if (rr.status === 409) {
-                // already signed/unavailable in this DB instance
-                clearFaSignBackup(b.freeAgentId);
+                // Real conflict (signed by another club) - mark conflict but keep record.
+                saveFaSignBackup({ ...b, restoreConflict: true, restoredAt: Date.now() });
+              } else if (rr.status === 401) {
+                break;
               }
+              // 400/404/500: keep backup for next retry.
             } catch {}
           }
           if (changed) {
@@ -227,6 +240,8 @@ export default function FreeAgentsPage() {
           contractLength: Number(contractLength),
           squadRole,
           playerId: json.player?.id ?? null,
+          accepted: true,
+          acceptedAt: Date.now(),
         });
         setNotice({ type: "ok", text: `${target.name} accepted the contract and joined your club. ${json.evaluation?.summary || ""}` });
         setTarget(null);
