@@ -538,9 +538,12 @@ model LeagueMatch {
   homeClub     Club         @relation("HomeClubMatches", fields: [homeClubId], references: [id], onDelete: Cascade)
   awayClubId   String
   awayClub     Club         @relation("AwayClubMatches", fields: [awayClubId], references: [id], onDelete: Cascade)
+  homeManagerId String?
+  awayManagerId String?
   homeGoals    Int?
   awayGoals    Int?
-  status       String       @default("SCHEDULED") // SCHEDULED, LIVE, PLAYED
+  status       String       @default("SCHEDULED") // SCHEDULED, LIVE, HALF_TIME, PLAYED
+  phase        String       @default("PREMATCH")
   playedAt     DateTime?
   matchweek    Int?
   kickoffAt    DateTime?
@@ -555,13 +558,121 @@ model LeagueMatch {
   awayTacticsJson String?
   report       String?
   liveState    String?
+  simulationSeed Int?
+  simulationVersion Int      @default(1)
+  lastEventSeq Int          @default(0)
+  resultProcessedAt DateTime?
   createdAt    DateTime     @default(now())
+  events       MatchEvent[]
+  commands     MatchCommand[]
+  squadPlayers MatchSquadPlayer[]
+  playerStats  MatchPlayerStat[]
 
   @@unique([seasonId, homeClubId, awayClubId, matchweek])
   @@index([seasonId, status])
   @@index([serverId])
   @@index([homeClubId])
   @@index([awayClubId])
+}
+
+model MatchEvent {
+  id            String      @id @default(cuid())
+  matchId       String
+  match         LeagueMatch @relation(fields: [matchId], references: [id], onDelete: Cascade)
+  seq           Int
+  minute        Int
+  addedTime     Int         @default(0)
+  type          String
+  clubSide      String      @default("neutral") // home, away, neutral
+  teamName      String?
+  playerId      String?
+  playerName    String?
+  secondaryPlayerId String?
+  secondaryPlayerName String?
+  outcome       String?
+  text          String
+  scoreHome     Int         @default(0)
+  scoreAway     Int         @default(0)
+  metaJson      String?
+  createdAt     DateTime    @default(now())
+
+  @@unique([matchId, seq])
+  @@index([matchId, createdAt])
+  @@index([matchId, type])
+}
+
+model MatchCommand {
+  id            String      @id @default(cuid())
+  matchId       String
+  match         LeagueMatch @relation(fields: [matchId], references: [id], onDelete: Cascade)
+  clubId        String
+  managerId     String
+  type          String      // TACTICS, SUBSTITUTION
+  payloadJson   String
+  requestedMinute Int?
+  status        String      @default("PENDING") // PENDING, APPLIED, REJECTED
+  resultJson    String?
+  appliedSeq    Int?
+  createdAt     DateTime    @default(now())
+  appliedAt     DateTime?
+
+  @@index([matchId, createdAt])
+  @@index([matchId, status])
+  @@index([clubId, matchId])
+}
+
+model MatchSquadPlayer {
+  id            String      @id @default(cuid())
+  matchId       String
+  match         LeagueMatch @relation(fields: [matchId], references: [id], onDelete: Cascade)
+  clubId        String
+  playerId      String
+  playerName    String
+  isStarter     Boolean     @default(false)
+  startSlotIndex Int?
+  position      String
+  shirtNumber   Int?
+  ovr           Int
+  pace          Int
+  shooting      Int
+  passing       Int
+  dribbling     Int
+  defending     Int
+  physical      Int
+  goalkeeping   Int
+  playstyles    String      @default("[]")
+  createdAt     DateTime    @default(now())
+
+  @@unique([matchId, playerId])
+  @@index([matchId, clubId])
+}
+
+model MatchPlayerStat {
+  id            String      @id @default(cuid())
+  matchId       String
+  match         LeagueMatch @relation(fields: [matchId], references: [id], onDelete: Cascade)
+  clubId        String
+  playerId      String
+  playerName    String
+  position      String
+  minutes       Int         @default(0)
+  goals         Int         @default(0)
+  assists       Int         @default(0)
+  shots         Int         @default(0)
+  shotsOnTarget Int         @default(0)
+  passesCompleted Int       @default(0)
+  passesAttempted Int       @default(0)
+  tackles       Int         @default(0)
+  interceptions Int         @default(0)
+  saves         Int         @default(0)
+  yellowCards   Int         @default(0)
+  redCards      Int         @default(0)
+  rating        Float       @default(6.0)
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+
+  @@unique([matchId, playerId])
+  @@index([matchId, clubId])
 }
 
 model YouthCampSeason {

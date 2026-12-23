@@ -18,6 +18,8 @@ type MatchEvent = {
   tag?: string;
 };
 
+type PlayerStat = { playerId: string; playerName: string; clubId: string; position: string; minutes: number; goals: number; assists: number; shots: number; shotsOnTarget: number; passesCompleted: number; passesAttempted: number; tackles: number; interceptions: number; saves: number; yellowCards: number; redCards: number; rating: number; };
+type SquadPlayer = { playerId: string; playerName: string; clubId: string; isStarter: boolean; startSlotIndex: number | null; position: string; ovr: number; };
 type MatchPayload = {
   match: {
     id: string;
@@ -34,6 +36,7 @@ type MatchPayload = {
     homePossession: number;
     awayPossession: number;
     playedAt: string | null;
+    lastEventSeq?: number;
   };
   season: { id: string; name: string; status: string };
   homeClub: any;
@@ -44,9 +47,14 @@ type MatchPayload = {
     events: MatchEvent[];
     keyStats?: any;
     summary?: string;
-    manOfMatch?: { name: string; clubName: string; reason: string } | null;
+    manOfMatch?: { name: string; clubName: string; reason: string; rating?: number } | null;
     status?: string;
+    playerStats?: any[];
   };
+  events?: MatchEvent[];
+  playerStats?: PlayerStat[];
+  squads?: SquadPlayer[];
+  pendingCommands?: any[];
 };
 
 function eventIcon(type: string) {
@@ -79,6 +87,10 @@ export default function MatchPage() {
   const [savingTactics, setSavingTactics] = useState(false);
   const [showTactics, setShowTactics] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
+  const [tab, setTab] = useState<"commentary" | "stats" | "lineups" | "ratings">("commentary");
+  const [subOut, setSubOut] = useState("");
+  const [subIn, setSubIn] = useState("");
+  const [subBusy, setSubBusy] = useState(false);
 
   const load = useCallback(async (silent = false) => {
     if (!silent) setError(null);
@@ -184,10 +196,33 @@ export default function MatchPage() {
     }
   }
 
+  async function submitSubstitution() {
+    if (!data || data.role === "spectator" || !subOut || !subIn) return;
+    setSubBusy(true);
+    setNotice(null);
+    try {
+      const res = await fetch(`/api/league/match/${matchId}/command`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ type: "SUBSTITUTION", outPlayerId: subOut, inPlayerId: subIn }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json.error || "Failed to submit substitution.");
+      setNotice({ type: "ok", text: "Substitution queued. It will apply on the next simulated minute." });
+      setSubOut("");
+      setSubIn("");
+      await load(true);
+    } catch (e: any) {
+      setNotice({ type: "err", text: e.message || "Failed to submit substitution." });
+    } finally {
+      setSubBusy(false);
+    }
+  }
+
   const events = useMemo(() => {
-    const list = (data?.report?.events || []) as MatchEvent[];
-    return [...list].sort((a, b) => b.minute - a.minute || 0);
-  }, [data?.report?.events]);
+    const list = ((data?.events && data.events.length > 0 ? data.events : data?.report?.events) || []) as MatchEvent[];
+    return [...list].sort((a: any, b: any) => (b.seq ?? b.minute) - (a.seq ?? a.minute) || b.minute - a.minute);
+  }, [data?.events, data?.report?.events]);
 
   const match = data?.match;
   const home = data?.homeClub;
@@ -294,34 +329,157 @@ export default function MatchPage() {
               <div className="panel rounded-2xl overflow-hidden">
                 <div className="surface-header">
                   <div>
-                    <p className="section-kicker">Live Commentary</p>
-                    <p className="mt-1 text-sm text-[#98a6b3]">Full match timeline. {match.status === "LIVE" ? "Updates automatically every few seconds." : "Final match record."}</p>
+                    <p className="section-kicker">Match Centre</p>
+                    <p className="mt-1 text-sm text-[#98a6b3]">{match.status === "LIVE" ? "Live feed, stats, lineups and ratings update as the match is simulated." : "Final match record, stats and player ratings."}</p>
                   </div>
-                  <span className="chip chip-muted">{events.length} events</span>
+                  <div className="flex gap-2 flex-wrap">
+                    {(["commentary","stats","lineups","ratings"] as const).map((t) => (
+                      <button key={t} className={`px-3 py-2 rounded-lg text-[11px] font-semibold uppercase tracking-[0.12em] border ${tab===t?"bg-[#f5c86a]/15 border-[#f5c86a]/35 text-[#f5d37a]":"bg-white/[0.03] border-white/10 text-[#a7b3bf] hover:text-[#f3f6f8]"}`} onClick={() => setTab(t)}>{t}</button>
+                    ))}
+                  </div>
                 </div>
-                <div className="divide-y divide-white/6 max-h-[760px] overflow-auto">
-                  {events.length === 0 ? (
-                    <div className="p-6 text-sm text-[#8d99a6]">No events yet. The match will appear here once it starts.</div>
-                  ) : events.map((e, idx) => {
-                    const isGoal = e.type === "goal";
-                    const isMajor = ["goal", "yellow_card", "half_time", "full_time", "tactic_change"].includes(e.type);
-                    return (
-                      <div key={`${e.minute}-${idx}-${e.type}`} className={`px-5 py-4 flex gap-4 ${isGoal ? "bg-[#f5c86a]/[0.06]" : ""}`}>
-                        <div className="w-14 shrink-0">
-                          <div className={`font-display text-sm font-700 ${isMajor ? "text-[#f5c86a]" : "text-[#8d99a6]"}`}>{e.minute}'</div>
-                          <div className="text-[10px] uppercase tracking-[0.08em] text-[#6f7c8a] mt-1">{eventIcon(e.type)}</div>
-                        </div>
-                        <div className="min-w-0 flex-1">
-                          <div className="flex items-center gap-2 flex-wrap">
-                            {e.teamName && <span className={`text-[10px] uppercase tracking-[0.12em] ${e.club === "home" ? "text-[#d7dde3]" : e.club === "away" ? "text-[#d7dde3]" : "text-[#8d99a6]"}`}>{e.teamName}</span>}
-                            {e.type === "goal" && e.scoreAfter && <span className="chip chip-gold">{e.scoreAfter.home}-{e.scoreAfter.away}</span>}
+
+                {tab === "commentary" && (
+                  <div className="divide-y divide-white/6 max-h-[760px] overflow-auto">
+                    {events.length === 0 ? (
+                      <div className="p-6 text-sm text-[#8d99a6]">No events yet. The match will appear here once it starts.</div>
+                    ) : events.map((e: any, idx: number) => {
+                      const isGoal = e.type === "goal";
+                      const isMajor = ["goal", "yellow_card", "red_card", "half_time", "full_time", "tactic_change", "substitution"].includes(e.type);
+                      return (
+                        <div key={`${e.seq ?? idx}-${e.minute}-${e.type}-${idx}`} className={`px-5 py-4 flex gap-4 ${isGoal ? "bg-[#f5c86a]/[0.06]" : ""}`}>
+                          <div className="w-14 shrink-0">
+                            <div className={`font-display text-sm font-700 ${isMajor ? "text-[#f5c86a]" : "text-[#8d99a6]"}`}>{e.minute}'</div>
+                            <div className="text-[10px] uppercase tracking-[0.08em] text-[#6f7c8a] mt-1">{eventIcon(e.type)}</div>
                           </div>
-                          <p className={`mt-1 text-sm leading-6 ${isMajor ? "text-[#f3f6f8]" : "text-[#b8c4cf]"}`}>{e.text}</p>
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center gap-2 flex-wrap">
+                              {e.teamName && <span className={`text-[10px] uppercase tracking-[0.12em] ${e.club === "home" ? "text-[#d7dde3]" : e.club === "away" ? "text-[#d7dde3]" : "text-[#8d99a6]"}`}>{e.teamName}</span>}
+                              {e.type === "goal" && e.scoreAfter && <span className="chip chip-gold">{e.scoreAfter.home}-{e.scoreAfter.away}</span>}
+                              {e.tag && <span className="text-[10px] uppercase tracking-[0.1em] text-[#7f8b97]">{String(e.tag).replace(/_/g, " ")}</span>}
+                            </div>
+                            <p className={`mt-1 text-sm leading-6 ${isMajor ? "text-[#f3f6f8]" : "text-[#b8c4cf]"}`}>{e.text}</p>
+                          </div>
                         </div>
-                      </div>
-                    );
-                  })}
-                </div>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {tab === "stats" && (
+                  <div className="p-5 md:p-6">
+                    <div className="space-y-4">
+                      {[
+                        { label: "Possession", h: match.homePossession, a: match.awayPossession, suffix: "%" },
+                        { label: "Shots", h: match.homeShots, a: match.awayShots },
+                        { label: "On target", h: match.homeOnTarget, a: match.awayOnTarget },
+                        { label: "xG", h: data.report?.keyStats?.homeXg ?? 0, a: data.report?.keyStats?.awayXg ?? 0 },
+                        { label: "Passes", h: data.report?.keyStats?.homePasses ?? 0, a: data.report?.keyStats?.awayPasses ?? 0 },
+                        { label: "Passes completed", h: data.report?.keyStats?.homePassesCompleted ?? 0, a: data.report?.keyStats?.awayPassesCompleted ?? 0 },
+                        { label: "Tackles", h: data.report?.keyStats?.homeTackles ?? 0, a: data.report?.keyStats?.awayTackles ?? 0 },
+                        { label: "Interceptions", h: data.report?.keyStats?.homeInterceptions ?? 0, a: data.report?.keyStats?.awayInterceptions ?? 0 },
+                        { label: "Saves", h: data.report?.keyStats?.homeSaves ?? 0, a: data.report?.keyStats?.awaySaves ?? 0 },
+                        { label: "Corners", h: data.report?.keyStats?.homeCorners ?? 0, a: data.report?.keyStats?.awayCorners ?? 0 },
+                        { label: "Fouls", h: data.report?.keyStats?.homeFouls ?? 0, a: data.report?.keyStats?.awayFouls ?? 0 },
+                        { label: "Yellow cards", h: data.report?.keyStats?.homeYellowCards ?? 0, a: data.report?.keyStats?.awayYellowCards ?? 0 },
+                      ].map((row) => {
+                        const total = Math.max(1, Number(row.h) + Number(row.a));
+                        const hp = (Number(row.h) / total) * 100;
+                        return (
+                          <div key={row.label}>
+                            <div className="flex items-center justify-between text-[12px] text-[#d8e1ea] mb-1.5">
+                              <span className="font-semibold">{row.h}{row.suffix || ""}</span>
+                              <span className="text-[#8d99a6] uppercase tracking-[0.1em] text-[10px]">{row.label}</span>
+                              <span className="font-semibold">{row.a}{row.suffix || ""}</span>
+                            </div>
+                            <div className="h-2 rounded-full bg-white/8 overflow-hidden flex">
+                              <div className="h-full bg-[#f5c86a]" style={{ width: `${hp}%` }} />
+                              <div className="h-full bg-[#7ee6c3]" style={{ width: `${100 - hp}%` }} />
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                {tab === "lineups" && (
+                  <div className="p-5 md:p-6 grid gap-6 md:grid-cols-2">
+                    {[{ club: home, side: "home" as const }, { club: away, side: "away" as const }].map(({ club, side }) => {
+                      const clubId = club.id;
+                      const squad = (data.squads || []).filter((p: any) => p.clubId === clubId);
+                      const live = (data as any).liveLineup;
+                      const onPitchIds: string[] = live ? (side === "home" ? live.homeOnPitch : live.awayOnPitch) : [];
+                      const benchIds: string[] = live ? (side === "home" ? live.homeBench : live.awayBench) : [];
+                      const starters = onPitchIds.length > 0 ? onPitchIds.map((id) => squad.find((p: any) => p.playerId === id)).filter(Boolean) : squad.filter((p: any) => p.isStarter);
+                      const bench = benchIds.length > 0 ? benchIds.map((id) => squad.find((p: any) => p.playerId === id)).filter(Boolean) : squad.filter((p: any) => !p.isStarter);
+                      return (
+                        <div key={clubId}>
+                          <p className="font-display text-[11px] uppercase tracking-[0.16em] text-[#f5c86a]">{club.name}</p>
+                          <p className="mt-1 text-[11px] text-[#8d99a6]">On pitch</p>
+                          <div className="mt-2 space-y-1.5">
+                            {starters.length === 0 ? <p className="text-sm text-[#8d99a6]">No squad snapshot.</p> : starters.map((p: any) => (
+                              <div key={p.playerId} className="flex items-center justify-between rounded-lg border border-white/8 bg-white/[0.02] px-3 py-2">
+                                <span className="text-sm text-[#e8eef3]">{p.playerName}</span>
+                                <span className="text-[11px] text-[#8d99a6]">{p.position} · {p.ovr}</span>
+                              </div>
+                            ))}
+                          </div>
+                          <p className="mt-4 text-[11px] text-[#8d99a6]">Bench</p>
+                          <div className="mt-2 space-y-1.5">
+                            {bench.length === 0 ? <p className="text-sm text-[#7f8b97]">No bench data.</p> : bench.map((p: any) => (
+                              <div key={p.playerId} className="flex items-center justify-between rounded-lg border border-white/6 bg-black/15 px-3 py-2">
+                                <span className="text-sm text-[#c8d3dd]">{p.playerName}</span>
+                                <span className="text-[11px] text-[#7f8b97]">{p.position} · {p.ovr}</span>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {tab === "ratings" && (
+                  <div className="p-5 md:p-6 overflow-auto">
+                    {(() => {
+                      const stats = (data.playerStats && data.playerStats.length > 0 ? data.playerStats : (data.report?.playerStats || [])) as any[];
+                      const homeStats = stats.filter((s) => s.clubId === home.id).sort((a,b) => (b.rating ?? 0) - (a.rating ?? 0));
+                      const awayStats = stats.filter((s) => s.clubId === away.id).sort((a,b) => (b.rating ?? 0) - (a.rating ?? 0));
+                      const renderTable = (title: string, rows: any[]) => (
+                        <div>
+                          <p className="font-display text-[11px] uppercase tracking-[0.16em] text-[#f5c86a] mb-3">{title}</p>
+                          {rows.length === 0 ? <p className="text-sm text-[#8d99a6]">No ratings yet.</p> : (
+                            <div className="overflow-auto">
+                              <table className="w-full text-[12px]">
+                                <thead><tr className="text-[#8d99a6] text-left border-b border-white/8">
+                                  <th className="py-2 pr-2">Player</th><th className="py-2 pr-2">Pos</th><th className="py-2 pr-2">Min</th><th className="py-2 pr-2">G</th><th className="py-2 pr-2">A</th><th className="py-2 pr-2">SOT</th><th className="py-2 pr-2">P</th><th className="py-2 pr-2">T</th><th className="py-2 pr-2">Sv</th><th className="py-2">Rat</th>
+                                </tr></thead>
+                                <tbody>
+                                  {rows.map((r: any) => (
+                                    <tr key={r.playerId} className="border-b border-white/5 text-[#dbe3ea]">
+                                      <td className="py-2 pr-2">{r.playerName}</td>
+                                      <td className="py-2 pr-2 text-[#98a6b3]">{r.position}</td>
+                                      <td className="py-2 pr-2">{r.minutes}</td>
+                                      <td className="py-2 pr-2">{r.goals}</td>
+                                      <td className="py-2 pr-2">{r.assists}</td>
+                                      <td className="py-2 pr-2">{r.shotsOnTarget}</td>
+                                      <td className="py-2 pr-2">{r.passesCompleted}/{r.passesAttempted}</td>
+                                      <td className="py-2 pr-2">{r.tackles}</td>
+                                      <td className="py-2 pr-2">{r.saves}</td>
+                                      <td className="py-2 font-semibold text-[#f5d37a]">{Number(r.rating).toFixed(1)}</td>
+                                    </tr>
+                                  ))}
+                                </tbody>
+                              </table>
+                            </div>
+                          )}
+                        </div>
+                      );
+                      return <div className="space-y-8">{renderTable(home.name, homeStats)}{renderTable(away.name, awayStats)}</div>;
+                    })()}
+                  </div>
+                )}
               </div>
             </div>
 
@@ -334,10 +492,55 @@ export default function MatchPage() {
                     <p className="stat-label">Man of the match</p>
                     <p className="mt-2 font-display text-2xl font-700 uppercase text-[#f3f6f8]">{data.report.manOfMatch.name}</p>
                     <p className="mt-1 text-sm text-[#d8c68f]">{data.report.manOfMatch.clubName}</p>
-                    <p className="mt-2 text-[12px] text-[#bcae87]">{data.report.manOfMatch.reason}</p>
+                    <p className="mt-2 text-[12px] text-[#bcae87]">{data.report.manOfMatch.reason}{(data.report.manOfMatch as any).rating ? ` · ${Number((data.report.manOfMatch as any).rating).toFixed(1)} rating` : ""}</p>
                   </div>
                 )}
               </div>
+
+              {data.role !== "spectator" && match.status === "LIVE" && (
+                <div className="panel rounded-2xl p-5">
+                  <p className="section-kicker">Substitution</p>
+                  <p className="mt-2 text-sm text-[#98a6b3]">Queue a substitution. It will be applied on the next simulated minute (max 5 per team).</p>
+                  {(() => {
+                    const myClubId = data.myClubId;
+                    const squad = (data.squads || []).filter((p: any) => p.clubId === myClubId);
+                    const live = (data as any).liveLineup;
+                    const onPitchIds: string[] = live ? (data.role === "home" ? live.homeOnPitch : live.awayOnPitch) : squad.filter((p:any)=>p.isStarter).map((p:any)=>p.playerId);
+                    const benchIds: string[] = live ? (data.role === "home" ? live.homeBench : live.awayBench) : squad.filter((p:any)=>!p.isStarter).map((p:any)=>p.playerId);
+                    const onPitch = onPitchIds.map((id) => squad.find((p:any)=>p.playerId===id)).filter(Boolean);
+                    const bench = benchIds.map((id) => squad.find((p:any)=>p.playerId===id)).filter(Boolean);
+                    const used = live ? (data.role === "home" ? live.homeSubsUsed : live.awaySubsUsed) : 0;
+                    return (
+                      <div className="mt-4 space-y-3">
+                        <p className="text-[11px] text-[#8d99a6]">Subs used: <span className="text-[#f3f6f8] font-semibold">{used} / 5</span></p>
+                        <div>
+                          <label className="stat-label">Player off</label>
+                          <select className="input-field mt-1.5" value={subOut} onChange={(e) => setSubOut(e.target.value)}>
+                            <option value="">Select player on pitch</option>
+                            {onPitch.map((p: any) => <option key={p.playerId} value={p.playerId}>{p.playerName} ({p.position} · {p.ovr})</option>)}
+                          </select>
+                        </div>
+                        <div>
+                          <label className="stat-label">Player on</label>
+                          <select className="input-field mt-1.5" value={subIn} onChange={(e) => setSubIn(e.target.value)}>
+                            <option value="">Select bench player</option>
+                            {bench.map((p: any) => <option key={p.playerId} value={p.playerId}>{p.playerName} ({p.position} · {p.ovr})</option>)}
+                          </select>
+                        </div>
+                        <button className="btn-primary w-full px-4 py-2.5 text-[12px]" disabled={subBusy || !subOut || !subIn} onClick={() => void submitSubstitution()}>{subBusy ? "Queueing..." : "Queue substitution"}</button>
+                        {(data.pendingCommands || []).length > 0 && (
+                          <div className="mt-3 rounded-lg border border-white/8 bg-black/20 p-3">
+                            <p className="text-[10px] uppercase tracking-[0.12em] text-[#8d99a6]">Pending commands</p>
+                            {(data.pendingCommands || []).slice(0,5).map((c: any) => (
+                              <p key={c.id} className="mt-1 text-[12px] text-[#d5dde5]">{c.type} · {c.status}</p>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })()}
+                </div>
+              )}
 
               <div className="panel rounded-2xl p-5">
                 <p className="section-kicker">Match Stats</p>
@@ -372,16 +575,18 @@ export default function MatchPage() {
               <div className="panel rounded-2xl p-5">
                 <p className="section-kicker">How live matches work</p>
                 <ul className="mt-4 space-y-2 text-sm leading-6 text-[#b8c4cf]">
-                  <li>• Start a matchweek from the League Table.</li>
-                  <li>• Matches simulate live in timed minutes (auto-advances while viewed).</li>
-                  <li>• Managers can change Team Tactics mid-match; saved tactics apply to the next simulated minutes.</li>
-                  <li>• Final score is recorded when the match reaches 90'.</li>
+                  <li>• Start a matchweek from the League Table (live mode).</li>
+                  <li>• Matches simulate in timed minutes and auto-advance while viewed.</li>
+                  <li>• Managers can change tactics mid-match; saved tactics apply on next simulated minutes.</li>
+                  <li>• Managers can queue substitutions during a live match (max 5).</li>
+                  <li>• Final score is recorded when the match reaches 90' and league standings update once.</li>
                 </ul>
               </div>
             </div>
           </div>
         )}
       </div>
+
     </AppShell>
   );
 }
