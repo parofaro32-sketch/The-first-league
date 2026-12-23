@@ -369,15 +369,7 @@ export default function DashboardPage() {
       <div className="mx-auto max-w-[1680px] px-5 py-6 md:px-8">
         {notice && <div className="mb-5 rounded-lg border border-[#ff6f6a]/25 bg-[#ff6f6a]/[0.06] px-4 py-3 text-sm text-[#ffbfba]">{notice}</div>}
 
-        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
-          <StatCard label="Formation" value={formation.name} sub="Active tactical setup" />
-          <StatCard label="Squad size" value={String(players.length)} sub="Registered players" />
-          <StatCard label="Average OVR" value={avgOvr} sub={topPlayer ? `Top player: ${topPlayer.name} (${topPlayer.ovr})` : "Squad rating"} />
-          <StatCard label="Budget" value={formatEuro(club.budget)} sub="Transfer funds available" accent />
-          <StatCard label="Server" value={club.serverName} sub="League world" />
-        </div>
-
-        <div className="mt-8 panel rounded-2xl p-6">
+        <div className="mb-6 panel panel-accent-top rounded-2xl p-6">
           <div className="flex items-center justify-between gap-4 flex-wrap">
             <div>
               <p className="section-kicker">Next Match</p>
@@ -452,6 +444,14 @@ export default function DashboardPage() {
           })() : (
             <p className="mt-5 text-sm text-[#98a6b3]">No fixture found yet. Open Fixtures to view the schedule.</p>
           )}
+        </div>
+
+        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
+          <StatCard label="Formation" value={formation.name} sub="Active tactical setup" />
+          <StatCard label="Squad size" value={String(players.length)} sub="Registered players" />
+          <StatCard label="Average OVR" value={avgOvr} sub={topPlayer ? `Top player: ${topPlayer.name} (${topPlayer.ovr})` : "Squad rating"} />
+          <StatCard label="Budget" value={formatEuro(club.budget)} sub="Transfer funds available" accent />
+          <StatCard label="Server" value={club.serverName} sub="League world" />
         </div>
 
         <div className="mt-8">
